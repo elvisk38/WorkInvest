@@ -3,16 +3,63 @@ import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { Navigation } from "@/components/Navigation";
+import { ProtectedRoute } from "@/components/ProtectedRoute";
+import { useAuth } from "@/hooks/use-auth";
+
+// Pages
+import AuthPage from "@/pages/auth-page";
+import Dashboard from "@/pages/dashboard";
+import JobsPage from "@/pages/jobs-page";
+import JobDetailsPage from "@/pages/job-details-page";
+import PostJobPage from "@/pages/post-job-page";
+import WalletPage from "@/pages/wallet-page";
 import NotFound from "@/pages/not-found";
 
 function Router() {
+  const { user } = useAuth();
+  
   return (
-    <Switch>
-      {/* Add pages below */}
-      {/* <Route path="/" component={Home}/> */}
-      {/* Fallback to 404 */}
-      <Route component={NotFound} />
-    </Switch>
+    <div className="flex min-h-screen bg-[hsl(222,47%,11%)]">
+      {user && <Navigation />}
+      <main className={`flex-1 transition-all duration-300 ${user ? 'md:ml-64 p-6 md:p-8 pt-20 md:pt-8' : 'p-0'}`}>
+        <Switch>
+          <Route path="/" component={AuthPage} />
+          
+          <Route path="/dashboard">
+            <ProtectedRoute>
+              <Dashboard />
+            </ProtectedRoute>
+          </Route>
+
+          <Route path="/jobs">
+            <ProtectedRoute>
+              <JobsPage />
+            </ProtectedRoute>
+          </Route>
+
+          <Route path="/jobs/:id">
+            <ProtectedRoute>
+              <JobDetailsPage />
+            </ProtectedRoute>
+          </Route>
+
+          <Route path="/post-job">
+            <ProtectedRoute allowedRoles={["employer", "admin"]}>
+              <PostJobPage />
+            </ProtectedRoute>
+          </Route>
+
+          <Route path="/wallet">
+            <ProtectedRoute>
+              <WalletPage />
+            </ProtectedRoute>
+          </Route>
+
+          <Route component={NotFound} />
+        </Switch>
+      </main>
+    </div>
   );
 }
 
