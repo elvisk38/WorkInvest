@@ -1,8 +1,8 @@
-# M-Ajira - Digital Gig Economy Platform
+# WorkInvest - Digital Gig Economy Platform
 
 ## Overview
 
-M-Ajira is a digital gig economy platform connecting job seekers with employers in Kenya. The platform enables employers to post short-term digital tasks (data entry, content writing, field work) while job seekers can browse, apply, and get paid via integrated M-Pesa wallet functionality. Built as a full-stack TypeScript application with a modern glassmorphism UI design.
+WorkInvest is a digital gig economy platform connecting job seekers with employers. The platform enables employers to post short-term digital tasks (data entry, content writing, field work) while job seekers can browse, apply, and get paid via integrated M-Pesa wallet functionality. Built as a full-stack TypeScript application with a modern glassmorphism UI design.
 
 ## User Preferences
 

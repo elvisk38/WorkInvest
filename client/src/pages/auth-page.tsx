@@ -139,9 +139,9 @@ export default function AuthPage() {
       <div className="w-full max-w-md space-y-8">
         <div className="text-center space-y-2">
           <h1 className="text-5xl font-display font-bold bg-clip-text text-transparent bg-gradient-to-r from-teal-400 to-purple-500 tracking-tight">
-            M-Ajira
+            WorkInvest
           </h1>
-          <p className="text-white/60">Your Gateway to Digital Opportunities in Kenya</p>
+          <p className="text-white/60">Your Gateway to Digital Opportunities</p>
         </div>
 
         <GlassCard className="p-8 backdrop-blur-xl bg-black/40 border-white/10">

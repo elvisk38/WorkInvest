@@ -39,7 +39,7 @@ export function Navigation() {
       <div className="hidden md:flex flex-col w-64 fixed h-full bg-black/40 backdrop-blur-xl border-r border-white/10 z-50">
         <div className="p-8">
           <h1 className="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-teal-400 to-purple-500 font-display">
-            M-Ajira
+            WorkInvest
           </h1>
           <p className="text-xs text-white/50 mt-1 uppercase tracking-widest">{user.role} Portal</p>
         </div>
@@ -83,7 +83,7 @@ export function Navigation() {
       {/* Mobile Header */}
       <div className="md:hidden fixed top-0 w-full z-50 bg-black/60 backdrop-blur-xl border-b border-white/10 px-4 py-3 flex justify-between items-center">
         <span className="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-teal-400 to-purple-500 font-display">
-          M-Ajira
+          WorkInvest
         </span>
         <Button variant="ghost" size="icon" onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="text-white">
           {mobileMenuOpen ? <X /> : <Menu />}
