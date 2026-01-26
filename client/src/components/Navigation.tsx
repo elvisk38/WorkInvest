@@ -27,7 +27,8 @@ export function Navigation() {
 
   const navItems = [
     { href: "/dashboard", label: "Dashboard", icon: Home },
-    { href: "/jobs", label: "Jobs", icon: Briefcase },
+    { href: "/jobs", label: "Browse Jobs", icon: Briefcase },
+    ...(user.role === "seeker" ? [{ href: "/my-applications", label: "My Applications", icon: User }] : []),
     ...(user.role === "employer" ? [{ href: "/post-job", label: "Post Job", icon: PlusCircle }] : []),
     { href: "/wallet", label: "Wallet", icon: Wallet },
   ];

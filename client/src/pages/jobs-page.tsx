@@ -42,6 +42,7 @@ export default function JobsPage() {
             <option value="">All Categories</option>
             <option value="digital">Digital</option>
             <option value="data_entry">Data Entry</option>
+            <option value="content">Content Writing</option>
             <option value="field_work">Field Work</option>
           </select>
         </div>

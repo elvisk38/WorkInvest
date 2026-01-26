@@ -14,6 +14,8 @@ import JobsPage from "@/pages/jobs-page";
 import JobDetailsPage from "@/pages/job-details-page";
 import PostJobPage from "@/pages/post-job-page";
 import WalletPage from "@/pages/wallet-page";
+import MyApplicationsPage from "@/pages/my-applications-page";
+import EmployerApplicationsPage from "@/pages/employer-applications-page";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -53,6 +55,18 @@ function Router() {
           <Route path="/wallet">
             <ProtectedRoute>
               <WalletPage />
+            </ProtectedRoute>
+          </Route>
+
+          <Route path="/my-applications">
+            <ProtectedRoute allowedRoles={["seeker"]}>
+              <MyApplicationsPage />
+            </ProtectedRoute>
+          </Route>
+
+          <Route path="/jobs/:id/applications">
+            <ProtectedRoute allowedRoles={["employer", "admin"]}>
+              <EmployerApplicationsPage />
             </ProtectedRoute>
           </Route>
 
