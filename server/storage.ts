@@ -1,12 +1,14 @@
 import { db } from "./db";
 import {
-  users, jobs, applications, wallets, transactions,
+  users, jobs, applications, wallets, transactions, notifications, passwordResetTokens,
   type User, type InsertUser,
   type Job, type InsertJob,
   type Application, type InsertApplication,
-  type Wallet, type Transaction
+  type Wallet, type Transaction,
+  type Notification, type InsertNotification,
+  type PasswordResetToken
 } from "@shared/schema";
-import { eq, desc, and } from "drizzle-orm";
+import { eq, desc, and, like, or } from "drizzle-orm";
 import session from "express-session";
 import connectPg from "connect-pg-simple";
 import { pool } from "./db";
@@ -14,30 +16,38 @@ import { pool } from "./db";
 const PostgresSessionStore = connectPg(session);
 
 export interface IStorage {
-  // Auth & Users
   getUser(id: number): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
+  getUserByEmail(email: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
+  updateUserPassword(userId: number, hashedPassword: string): Promise<void>;
   
-  // Jobs
-  getJobs(): Promise<Job[]>;
+  getJobs(category?: string, search?: string): Promise<Job[]>;
   getJob(id: number): Promise<Job | undefined>;
   getJobsByEmployer(employerId: number): Promise<Job[]>;
-  createJob(job: InsertJob): Promise<Job>;
+  createJob(job: InsertJob & { employerId: number }): Promise<Job>;
   updateJobStatus(id: number, status: Job["status"]): Promise<Job>;
   
-  // Applications
-  createApplication(application: InsertApplication): Promise<Application>;
+  createApplication(application: InsertApplication & { seekerId: number }): Promise<Application>;
   getApplicationsByJob(jobId: number): Promise<(Application & { seeker: User })[]>;
   getApplicationsBySeeker(seekerId: number): Promise<(Application & { job: Job })[]>;
   updateApplicationStatus(id: number, status: Application["status"]): Promise<Application>;
+  getApplication(id: number): Promise<Application | undefined>;
   
-  // Wallet & Transactions
   getWallet(userId: number): Promise<Wallet | undefined>;
   createWallet(userId: number): Promise<Wallet>;
-  updateWalletBalance(userId: number, amount: number): Promise<Wallet>; // atomic increment/decrement
+  updateWalletBalance(userId: number, amount: number): Promise<Wallet>;
   createTransaction(transaction: Partial<Transaction> & { walletId: number }): Promise<Transaction>;
   getTransactions(walletId: number): Promise<Transaction[]>;
+  getTotalEarnings(walletId: number): Promise<number>;
+
+  createPasswordResetToken(userId: number, token: string, expiresAt: Date): Promise<PasswordResetToken>;
+  getPasswordResetToken(token: string): Promise<PasswordResetToken | undefined>;
+  markTokenUsed(tokenId: number): Promise<void>;
+
+  createNotification(notification: InsertNotification): Promise<Notification>;
+  getNotifications(userId: number): Promise<Notification[]>;
+  markNotificationRead(id: number): Promise<Notification>;
 
   sessionStore: session.Store;
 }
@@ -52,7 +62,6 @@ export class DatabaseStorage implements IStorage {
     });
   }
 
-  // Users
   async getUser(id: number): Promise<User | undefined> {
     const [user] = await db.select().from(users).where(eq(users.id, id));
     return user;
@@ -63,15 +72,39 @@ export class DatabaseStorage implements IStorage {
     return user;
   }
 
+  async getUserByEmail(email: string): Promise<User | undefined> {
+    const [user] = await db.select().from(users).where(eq(users.email, email));
+    return user;
+  }
+
   async createUser(insertUser: InsertUser): Promise<User> {
     const [user] = await db.insert(users).values(insertUser).returning();
-    // Create a wallet for the new user immediately
     await this.createWallet(user.id);
     return user;
   }
 
-  // Jobs
-  async getJobs(): Promise<Job[]> {
+  async updateUserPassword(userId: number, hashedPassword: string): Promise<void> {
+    await db.update(users).set({ password: hashedPassword }).where(eq(users.id, userId));
+  }
+
+  async getJobs(category?: string, search?: string): Promise<Job[]> {
+    let query = db.select().from(jobs);
+    
+    if (category && search) {
+      return await db.select().from(jobs)
+        .where(and(
+          eq(jobs.category, category),
+          or(like(jobs.title, `%${search}%`), like(jobs.description, `%${search}%`))
+        ))
+        .orderBy(desc(jobs.createdAt));
+    } else if (category) {
+      return await db.select().from(jobs).where(eq(jobs.category, category)).orderBy(desc(jobs.createdAt));
+    } else if (search) {
+      return await db.select().from(jobs)
+        .where(or(like(jobs.title, `%${search}%`), like(jobs.description, `%${search}%`)))
+        .orderBy(desc(jobs.createdAt));
+    }
+    
     return await db.select().from(jobs).orderBy(desc(jobs.createdAt));
   }
 
@@ -84,7 +117,7 @@ export class DatabaseStorage implements IStorage {
     return await db.select().from(jobs).where(eq(jobs.employerId, employerId)).orderBy(desc(jobs.createdAt));
   }
 
-  async createJob(job: InsertJob): Promise<Job> {
+  async createJob(job: InsertJob & { employerId: number }): Promise<Job> {
     const [newJob] = await db.insert(jobs).values(job).returning();
     return newJob;
   }
@@ -97,14 +130,17 @@ export class DatabaseStorage implements IStorage {
     return updatedJob;
   }
 
-  // Applications
-  async createApplication(application: InsertApplication): Promise<Application> {
+  async createApplication(application: InsertApplication & { seekerId: number }): Promise<Application> {
     const [app] = await db.insert(applications).values(application).returning();
     return app;
   }
 
+  async getApplication(id: number): Promise<Application | undefined> {
+    const [app] = await db.select().from(applications).where(eq(applications.id, id));
+    return app;
+  }
+
   async getApplicationsByJob(jobId: number): Promise<(Application & { seeker: User })[]> {
-    // Join with seekers
     const apps = await db.select({
       application: applications,
       seeker: users
@@ -136,7 +172,6 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
-  // Wallet
   async getWallet(userId: number): Promise<Wallet | undefined> {
     const [wallet] = await db.select().from(wallets).where(eq(wallets.userId, userId));
     return wallet;
@@ -148,7 +183,6 @@ export class DatabaseStorage implements IStorage {
   }
 
   async updateWalletBalance(userId: number, amount: number): Promise<Wallet> {
-    // Warning: Simple implementation. For production, use transactions or raw SQL increments to ensure atomicity
     const wallet = await this.getWallet(userId);
     if (!wallet) throw new Error("Wallet not found");
     
@@ -160,7 +194,7 @@ export class DatabaseStorage implements IStorage {
   }
 
   async createTransaction(transaction: Partial<Transaction> & { walletId: number }): Promise<Transaction> {
-     // @ts-ignore
+    // @ts-ignore
     const [tx] = await db.insert(transactions).values(transaction).returning();
     return tx;
   }
@@ -169,6 +203,45 @@ export class DatabaseStorage implements IStorage {
     return await db.select().from(transactions)
       .where(eq(transactions.walletId, walletId))
       .orderBy(desc(transactions.createdAt));
+  }
+
+  async getTotalEarnings(walletId: number): Promise<number> {
+    const txs = await db.select().from(transactions)
+      .where(and(eq(transactions.walletId, walletId), eq(transactions.type, 'payment_in')));
+    return txs.reduce((sum, tx) => sum + tx.amount, 0);
+  }
+
+  async createPasswordResetToken(userId: number, token: string, expiresAt: Date): Promise<PasswordResetToken> {
+    const [resetToken] = await db.insert(passwordResetTokens).values({ userId, token, expiresAt }).returning();
+    return resetToken;
+  }
+
+  async getPasswordResetToken(token: string): Promise<PasswordResetToken | undefined> {
+    const [resetToken] = await db.select().from(passwordResetTokens).where(eq(passwordResetTokens.token, token));
+    return resetToken;
+  }
+
+  async markTokenUsed(tokenId: number): Promise<void> {
+    await db.update(passwordResetTokens).set({ used: true }).where(eq(passwordResetTokens.id, tokenId));
+  }
+
+  async createNotification(notification: InsertNotification): Promise<Notification> {
+    const [notif] = await db.insert(notifications).values(notification).returning();
+    return notif;
+  }
+
+  async getNotifications(userId: number): Promise<Notification[]> {
+    return await db.select().from(notifications)
+      .where(eq(notifications.userId, userId))
+      .orderBy(desc(notifications.createdAt));
+  }
+
+  async markNotificationRead(id: number): Promise<Notification> {
+    const [updated] = await db.update(notifications)
+      .set({ isRead: true })
+      .where(eq(notifications.id, id))
+      .returning();
+    return updated;
   }
 }
 

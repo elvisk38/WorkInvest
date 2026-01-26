@@ -7,7 +7,8 @@ import {
   jobs,
   applications,
   wallets,
-  transactions
+  transactions,
+  notifications
 } from './schema';
 
 export const errorSchemas = {
@@ -64,6 +65,24 @@ export const api = {
         401: errorSchemas.unauthorized,
       },
     },
+    forgotPassword: {
+      method: 'POST' as const,
+      path: '/api/auth/forgot-password',
+      input: z.object({ email: z.string().email() }),
+      responses: {
+        200: z.object({ message: z.string(), token: z.string().optional() }),
+        404: errorSchemas.notFound,
+      },
+    },
+    resetPassword: {
+      method: 'POST' as const,
+      path: '/api/auth/reset-password',
+      input: z.object({ token: z.string(), newPassword: z.string().min(6) }),
+      responses: {
+        200: z.object({ message: z.string() }),
+        400: errorSchemas.validation,
+      },
+    },
   },
   jobs: {
     list: {
@@ -103,6 +122,13 @@ export const api = {
         404: errorSchemas.notFound,
       },
     },
+    myJobs: {
+      method: 'GET' as const,
+      path: '/api/my-jobs',
+      responses: {
+        200: z.array(z.custom<typeof jobs.$inferSelect>()),
+      },
+    },
   },
   applications: {
     create: {
@@ -119,6 +145,13 @@ export const api = {
       path: '/api/jobs/:id/applications',
       responses: {
         200: z.array(z.custom<typeof applications.$inferSelect>()),
+      },
+    },
+    myApplications: {
+      method: 'GET' as const,
+      path: '/api/my-applications',
+      responses: {
+        200: z.array(z.custom<typeof applications.$inferSelect & { job: typeof jobs.$inferSelect }>()),
       },
     },
     updateStatus: {
@@ -142,7 +175,7 @@ export const api = {
     deposit: {
       method: 'POST' as const,
       path: '/api/wallet/deposit',
-      input: z.object({ amount: z.number(), phoneNumber: z.string() }), // Simulating MPesa STK Push
+      input: z.object({ amount: z.number(), phoneNumber: z.string() }),
       responses: {
         200: z.object({ message: z.string(), transactionId: z.string() }),
       },
@@ -153,6 +186,37 @@ export const api = {
       input: z.object({ amount: z.number(), phoneNumber: z.string() }),
       responses: {
         200: z.object({ message: z.string(), transactionId: z.string() }),
+      },
+    },
+  },
+  notifications: {
+    list: {
+      method: 'GET' as const,
+      path: '/api/notifications',
+      responses: {
+        200: z.array(z.custom<typeof notifications.$inferSelect>()),
+      },
+    },
+    markRead: {
+      method: 'PATCH' as const,
+      path: '/api/notifications/:id/read',
+      responses: {
+        200: z.custom<typeof notifications.$inferSelect>(),
+      },
+    },
+  },
+  stats: {
+    dashboard: {
+      method: 'GET' as const,
+      path: '/api/stats/dashboard',
+      responses: {
+        200: z.object({
+          totalJobs: z.number(),
+          activeJobs: z.number(),
+          totalApplications: z.number(),
+          walletBalance: z.number(),
+          totalEarnings: z.number(),
+        }),
       },
     },
   },
