@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { useLocation } from "wouter";
 import { z } from "zod";
@@ -43,11 +43,6 @@ export default function AuthPage() {
   const [resetToken, setResetToken] = useState("");
   const [showResetForm, setShowResetForm] = useState(false);
   const { toast } = useToast();
-
-  if (user) {
-    setLocation("/dashboard");
-    return null;
-  }
 
   const loginForm = useForm<z.infer<typeof loginSchema>>({
     resolver: zodResolver(loginSchema),
@@ -134,6 +129,16 @@ export default function AuthPage() {
     registerMutation.mutate(data);
   };
 
+  useEffect(() => {
+    if (user) {
+      setLocation("/dashboard");
+    }
+  }, [user, setLocation]);
+
+  if (user) {
+    return null;
+  }
+
   return (
     <div className="min-h-screen flex items-center justify-center p-4">
       <div className="w-full max-w-md space-y-8">
@@ -183,8 +188,8 @@ export default function AuthPage() {
                   
                   <Button
                     type="button"
-                    variant="link"
-                    className="px-0 text-teal-400 hover:text-teal-300"
+                    variant="ghost"
+                    className="px-0 text-teal-400 hover:text-teal-300 hover:bg-transparent"
                     onClick={() => setShowForgotPassword(true)}
                     data-testid="button-forgot-password"
                   >

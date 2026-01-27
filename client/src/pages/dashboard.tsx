@@ -83,7 +83,7 @@ function SeekerDashboard() {
           <div className="flex justify-between items-center mb-4">
             <h2 className="text-xl font-bold text-white">Recent Applications</h2>
             <Link href="/my-applications">
-              <Button variant="link" className="text-primary" data-testid="link-view-applications">
+              <Button variant="ghost" className="text-primary" data-testid="link-view-applications">
                 View All <ArrowRight className="w-4 h-4 ml-2" />
               </Button>
             </Link>
@@ -113,7 +113,7 @@ function SeekerDashboard() {
         <div className="flex justify-between items-center mb-6">
           <h2 className="text-xl font-bold text-white">Latest Jobs</h2>
           <Link href="/jobs">
-            <Button variant="link" className="text-primary" data-testid="link-view-jobs">
+            <Button variant="ghost" className="text-primary" data-testid="link-view-jobs">
               View All <ArrowRight className="w-4 h-4 ml-2" />
             </Button>
           </Link>

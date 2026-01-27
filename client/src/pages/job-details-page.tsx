@@ -33,7 +33,7 @@ export default function JobDetailsPage() {
     return (
       <div className="text-center py-20">
         <h1 className="text-2xl font-bold text-white">Job not found</h1>
-        <Button onClick={() => setLocation("/jobs")} variant="link" className="text-primary mt-4">
+        <Button onClick={() => setLocation("/jobs")} variant="ghost" className="text-primary mt-4">
           Return to Jobs
         </Button>
       </div>
