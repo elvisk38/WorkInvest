@@ -9,7 +9,11 @@ import {
   PlusCircle, 
   LogOut,
   Menu,
-  X
+  X,
+  Bell,
+  Settings,
+  HelpCircle,
+  Users
 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "./ui/button";
@@ -29,8 +33,14 @@ export function Navigation() {
     { href: "/dashboard", label: "Dashboard", icon: Home },
     { href: "/jobs", label: "Browse Jobs", icon: Briefcase },
     ...(user.role === "seeker" ? [{ href: "/my-applications", label: "My Applications", icon: User }] : []),
-    ...(user.role === "employer" ? [{ href: "/post-job", label: "Post Job", icon: PlusCircle }] : []),
+    ...(user.role === "employer" ? [
+      { href: "/post-job", label: "Post Job", icon: PlusCircle },
+      { href: "/my-jobs", label: "My Jobs", icon: Users },
+    ] : []),
     { href: "/wallet", label: "Wallet", icon: Wallet },
+    { href: "/notifications", label: "Notifications", icon: Bell },
+    { href: "/settings", label: "Settings", icon: Settings },
+    { href: "/help", label: "Help & Support", icon: HelpCircle },
   ];
 
   return (

@@ -18,6 +18,9 @@ export default function WalletPage() {
   const [phoneNumber, setPhoneNumber] = useState(user?.mpesaNumber || "");
   const [activeAction, setActiveAction] = useState<"deposit" | "withdraw" | null>(null);
 
+  const isSeeker = user?.role === "seeker";
+  const isEmployer = user?.role === "employer";
+
   const handleTransaction = async () => {
     try {
       const val = parseInt(amount);
@@ -44,11 +47,12 @@ export default function WalletPage() {
     <div className="space-y-8">
       <div>
         <h1 className="text-3xl font-display font-bold text-white">My Wallet</h1>
-        <p className="text-white/60">Manage your earnings and payments</p>
+        <p className="text-white/60">
+          {isSeeker ? "View your earnings and withdraw funds" : "Manage your payments and deposits"}
+        </p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {/* Balance Card */}
         <GlassCard className="md:col-span-2 p-8 flex flex-col justify-between bg-gradient-to-br from-primary/20 to-purple-900/40 relative overflow-hidden">
           <div className="absolute top-0 right-0 p-32 bg-primary/20 blur-3xl rounded-full -translate-y-1/2 translate-x-1/2" />
           
@@ -63,61 +67,64 @@ export default function WalletPage() {
           </div>
 
           <div className="flex gap-4 mt-8">
-            <Dialog open={activeAction === "deposit"} onOpenChange={(open) => setActiveAction(open ? "deposit" : null)}>
-              <DialogTrigger asChild>
-                <Button className="glass-button flex-1 gap-2 h-12">
-                  <ArrowDownLeft className="w-4 h-4" /> Deposit
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="bg-gray-900/95 backdrop-blur-xl border-white/10 text-white">
-                <DialogHeader>
-                  <DialogTitle>Deposit via MPesa</DialogTitle>
-                </DialogHeader>
-                <div className="space-y-4 py-4">
-                  <div className="space-y-2">
-                    <label className="text-sm">Phone Number</label>
-                    <Input className="glass-input" value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} placeholder="254..." />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm">Amount (KES)</label>
-                    <Input className="glass-input" type="number" value={amount} onChange={e => setAmount(e.target.value)} placeholder="1000" />
-                  </div>
-                  <Button onClick={handleTransaction} disabled={isPending} className="w-full glass-button mt-4">
-                    {isPending ? "Processing..." : "Initiate STK Push"}
+            {isEmployer && (
+              <Dialog open={activeAction === "deposit"} onOpenChange={(open) => setActiveAction(open ? "deposit" : null)}>
+                <DialogTrigger asChild>
+                  <Button className="glass-button flex-1 gap-2 h-12" data-testid="button-deposit">
+                    <ArrowDownLeft className="w-4 h-4" /> Deposit
                   </Button>
-                </div>
-              </DialogContent>
-            </Dialog>
+                </DialogTrigger>
+                <DialogContent className="bg-gray-900/95 backdrop-blur-xl border-white/10 text-white">
+                  <DialogHeader>
+                    <DialogTitle>Deposit via MPesa</DialogTitle>
+                  </DialogHeader>
+                  <div className="space-y-4 py-4">
+                    <div className="space-y-2">
+                      <label className="text-sm">Phone Number</label>
+                      <Input className="glass-input" value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} placeholder="254..." data-testid="input-deposit-phone" />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-sm">Amount (KES)</label>
+                      <Input className="glass-input" type="number" value={amount} onChange={e => setAmount(e.target.value)} placeholder="1000" data-testid="input-deposit-amount" />
+                    </div>
+                    <Button onClick={handleTransaction} disabled={isPending} className="w-full glass-button mt-4" data-testid="button-confirm-deposit">
+                      {isPending ? "Processing..." : "Initiate STK Push"}
+                    </Button>
+                  </div>
+                </DialogContent>
+              </Dialog>
+            )}
 
-            <Dialog open={activeAction === "withdraw"} onOpenChange={(open) => setActiveAction(open ? "withdraw" : null)}>
-              <DialogTrigger asChild>
-                <Button variant="outline" className="flex-1 gap-2 h-12 bg-transparent border-white/20 text-white hover:bg-white/5">
-                  <ArrowUpRight className="w-4 h-4" /> Withdraw
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="bg-gray-900/95 backdrop-blur-xl border-white/10 text-white">
-                <DialogHeader>
-                  <DialogTitle>Withdraw to MPesa</DialogTitle>
-                </DialogHeader>
-                <div className="space-y-4 py-4">
-                  <div className="space-y-2">
-                    <label className="text-sm">Phone Number</label>
-                    <Input className="glass-input" value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} placeholder="254..." />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm">Amount (KES)</label>
-                    <Input className="glass-input" type="number" value={amount} onChange={e => setAmount(e.target.value)} placeholder="1000" />
-                  </div>
-                  <Button onClick={handleTransaction} disabled={isPending} className="w-full glass-button mt-4">
-                    {isPending ? "Processing..." : "Confirm Withdrawal"}
+            {isSeeker && (
+              <Dialog open={activeAction === "withdraw"} onOpenChange={(open) => setActiveAction(open ? "withdraw" : null)}>
+                <DialogTrigger asChild>
+                  <Button className="glass-button flex-1 gap-2 h-12" data-testid="button-withdraw">
+                    <ArrowUpRight className="w-4 h-4" /> Withdraw
                   </Button>
-                </div>
-              </DialogContent>
-            </Dialog>
+                </DialogTrigger>
+                <DialogContent className="bg-gray-900/95 backdrop-blur-xl border-white/10 text-white">
+                  <DialogHeader>
+                    <DialogTitle>Withdraw to MPesa</DialogTitle>
+                  </DialogHeader>
+                  <div className="space-y-4 py-4">
+                    <div className="space-y-2">
+                      <label className="text-sm">Phone Number</label>
+                      <Input className="glass-input" value={phoneNumber} onChange={e => setPhoneNumber(e.target.value)} placeholder="254..." data-testid="input-withdraw-phone" />
+                    </div>
+                    <div className="space-y-2">
+                      <label className="text-sm">Amount (KES)</label>
+                      <Input className="glass-input" type="number" value={amount} onChange={e => setAmount(e.target.value)} placeholder="1000" data-testid="input-withdraw-amount" />
+                    </div>
+                    <Button onClick={handleTransaction} disabled={isPending} className="w-full glass-button mt-4" data-testid="button-confirm-withdraw">
+                      {isPending ? "Processing..." : "Confirm Withdrawal"}
+                    </Button>
+                  </div>
+                </DialogContent>
+              </Dialog>
+            )}
           </div>
         </GlassCard>
 
-        {/* Stats Card */}
         <GlassCard className="p-6 flex flex-col justify-center items-center text-center">
           <div className="w-16 h-16 rounded-full bg-white/5 flex items-center justify-center mb-4">
             <WalletIcon className="w-8 h-8 text-teal-400" />
@@ -127,7 +134,6 @@ export default function WalletPage() {
         </GlassCard>
       </div>
 
-      {/* Transaction History */}
       <GlassCard className="p-6">
         <h3 className="text-xl font-bold text-white mb-6">Recent Transactions</h3>
         <div className="space-y-4">
