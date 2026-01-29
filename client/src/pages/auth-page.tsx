@@ -86,7 +86,7 @@ export default function AuthPage() {
       return res.json();
     },
     onSuccess: (data) => {
-      toast({ title: "Reset link generated", description: "Check your email for the reset link." });
+      toast({ title: "Reset link generated", description: "Check your email for the reset link. Need help? Contact admin@workinvest.co.ke" });
       if (data.token) {
         setResetToken(data.token);
         resetPasswordForm.setValue("token", data.token);

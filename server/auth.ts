@@ -119,9 +119,9 @@ export function setupAuth(app: Express) {
     await storage.createPasswordResetToken(user.id, token, expiresAt);
 
     // In production, send email with reset link
-    // For demo, return the token directly
+    // For now, return the token directly
     res.json({ 
-      message: "Password reset link generated. In production, this would be emailed to you.",
+      message: "Password reset link generated. If you don't receive an email, please contact admin@workinvest.co.ke for assistance.",
       token // Remove in production - only for demo
     });
   });

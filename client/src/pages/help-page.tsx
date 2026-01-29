@@ -48,11 +48,13 @@ export default function HelpPage() {
         </GlassCard>
 
         <GlassCard className="p-6 text-center hover-elevate cursor-pointer">
-          <div className="w-12 h-12 rounded-full bg-purple-500/20 flex items-center justify-center mx-auto mb-4">
-            <Mail className="w-6 h-6 text-purple-400" />
-          </div>
-          <h3 className="font-bold text-white mb-2">Email Us</h3>
-          <p className="text-white/60 text-sm">support@workinvest.co.ke</p>
+          <a href="mailto:admin@workinvest.co.ke" className="block">
+            <div className="w-12 h-12 rounded-full bg-purple-500/20 flex items-center justify-center mx-auto mb-4">
+              <Mail className="w-6 h-6 text-purple-400" />
+            </div>
+            <h3 className="font-bold text-white mb-2">Email Us</h3>
+            <p className="text-white/60 text-sm" data-testid="text-contact-email">admin@workinvest.co.ke</p>
+          </a>
         </GlassCard>
 
         <GlassCard className="p-6 text-center hover-elevate cursor-pointer">
