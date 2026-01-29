@@ -45,6 +45,14 @@ Preferred communication style: Simple, everyday language.
 - Session cookies with 7-day expiration
 - Password reset tokens stored in database
 - Protected routes on frontend check auth state via /api/auth/me endpoint
+- Separate admin login portal at /admin-login for super admin access
+
+### Security Features
+- **Rate Limiting**: Login (10/15min), registration (5/hour), password reset (3/hour)
+- **Input Validation**: Server-side validation for username format, email, Kenyan phone numbers
+- **Password Strength**: Real-time visual indicator with strength requirements
+- **Database Indexes**: Added on high-traffic columns (users, jobs, applications, transactions)
+- **Super Admin**: Separate authentication with username "superadmin"
 
 ### API Structure
 All API routes defined in shared/routes.ts with:
