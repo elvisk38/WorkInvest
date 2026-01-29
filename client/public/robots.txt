@@ -1,0 +1,18 @@
+User-agent: *
+Allow: /
+Allow: /jobs
+Allow: /auth
+Allow: /help
+
+Disallow: /dashboard
+Disallow: /wallet
+Disallow: /my-applications
+Disallow: /my-jobs
+Disallow: /post-job
+Disallow: /settings
+Disallow: /notifications
+Disallow: /admin
+Disallow: /profile
+Disallow: /earnings
+
+Sitemap: https://workinvest.co.ke/sitemap.xml
