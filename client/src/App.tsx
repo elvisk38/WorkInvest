@@ -20,6 +20,9 @@ import NotificationsPage from "@/pages/notifications-page";
 import SettingsPage from "@/pages/settings-page";
 import HelpPage from "@/pages/help-page";
 import MyJobsPage from "@/pages/my-jobs-page";
+import AdminPortal from "@/pages/admin-portal";
+import ProfilePage from "@/pages/profile-page";
+import EarningsPage from "@/pages/earnings-page";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -95,6 +98,24 @@ function Router() {
           <Route path="/help">
             <ProtectedRoute>
               <HelpPage />
+            </ProtectedRoute>
+          </Route>
+
+          <Route path="/admin">
+            <ProtectedRoute allowedRoles={["admin"]}>
+              <AdminPortal />
+            </ProtectedRoute>
+          </Route>
+
+          <Route path="/profile">
+            <ProtectedRoute>
+              <ProfilePage />
+            </ProtectedRoute>
+          </Route>
+
+          <Route path="/earnings">
+            <ProtectedRoute allowedRoles={["seeker"]}>
+              <EarningsPage />
             </ProtectedRoute>
           </Route>
 

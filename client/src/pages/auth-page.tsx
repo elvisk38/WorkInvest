@@ -205,11 +205,6 @@ export default function AuthPage() {
                     {loginMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : "Sign In"}
                   </Button>
 
-                  <div className="text-center text-white/50 text-sm pt-4 border-t border-white/10">
-                    <p>Demo accounts:</p>
-                    <p className="text-teal-400">Employer: safaricom_hr / demo123</p>
-                    <p className="text-purple-400">Seeker: john_mwangi / demo123</p>
-                  </div>
                 </form>
               </Form>
             </TabsContent>

@@ -13,7 +13,10 @@ import {
   Bell,
   Settings,
   HelpCircle,
-  Users
+  Users,
+  Shield,
+  TrendingUp,
+  UserCircle
 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "./ui/button";
@@ -32,12 +35,19 @@ export function Navigation() {
   const navItems = [
     { href: "/dashboard", label: "Dashboard", icon: Home },
     { href: "/jobs", label: "Browse Jobs", icon: Briefcase },
-    ...(user.role === "seeker" ? [{ href: "/my-applications", label: "My Applications", icon: User }] : []),
+    ...(user.role === "seeker" ? [
+      { href: "/my-applications", label: "My Applications", icon: User },
+      { href: "/earnings", label: "My Earnings", icon: TrendingUp },
+    ] : []),
     ...(user.role === "employer" ? [
       { href: "/post-job", label: "Post Job", icon: PlusCircle },
       { href: "/my-jobs", label: "My Jobs", icon: Users },
     ] : []),
+    ...(user.role === "admin" ? [
+      { href: "/admin", label: "Admin Portal", icon: Shield },
+    ] : []),
     { href: "/wallet", label: "Wallet", icon: Wallet },
+    { href: "/profile", label: "My Profile", icon: UserCircle },
     { href: "/notifications", label: "Notifications", icon: Bell },
     { href: "/settings", label: "Settings", icon: Settings },
     { href: "/help", label: "Help & Support", icon: HelpCircle },

@@ -222,7 +222,81 @@ export async function registerRoutes(
     });
   });
 
-  // Seed database with Kenyan jobs
+  // === ADMIN ROUTES ===
+  app.get("/api/admin/stats", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'admin') {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+    
+    const allUsers = await storage.getAllUsers();
+    const allJobs = await storage.getJobs();
+    const allTransactions = await storage.getAllTransactions();
+    
+    const totalUsers = allUsers.length;
+    const seekers = allUsers.filter(u => u.role === 'seeker').length;
+    const employers = allUsers.filter(u => u.role === 'employer').length;
+    const totalJobs = allJobs.length;
+    const openJobs = allJobs.filter(j => j.status === 'open').length;
+    const completedJobs = allJobs.filter(j => j.status === 'completed').length;
+    const totalTransactionVolume = allTransactions.reduce((sum, t) => sum + t.amount, 0);
+    
+    res.json({
+      totalUsers,
+      seekers,
+      employers,
+      totalJobs,
+      openJobs,
+      completedJobs,
+      totalTransactionVolume,
+      recentTransactions: allTransactions.slice(0, 10)
+    });
+  });
+
+  app.get("/api/admin/users", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'admin') {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+    const users = await storage.getAllUsers();
+    res.json(users.map(u => ({ ...u, password: undefined })));
+  });
+
+  app.get("/api/admin/jobs", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'admin') {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+    const jobs = await storage.getJobs();
+    res.json(jobs);
+  });
+
+  app.get("/api/admin/transactions", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'admin') {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+    const transactions = await storage.getAllTransactions();
+    res.json(transactions);
+  });
+
+  app.delete("/api/admin/users/:id", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'admin') {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+    const userId = parseInt(req.params.id);
+    if (userId === req.user.id) {
+      return res.status(400).json({ message: "Cannot delete your own account" });
+    }
+    await storage.deleteUser(userId);
+    res.json({ message: "User deleted" });
+  });
+
+  app.delete("/api/admin/jobs/:id", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'admin') {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+    await storage.deleteJob(parseInt(req.params.id));
+    res.json({ message: "Job deleted" });
+  });
+
+  // Seed database
   await seedDatabase();
 
   return httpServer;
@@ -232,128 +306,23 @@ async function seedDatabase() {
   const existingJobs = await storage.getJobs();
   if (existingJobs.length > 0) return;
 
-  console.log("Seeding database with Kenyan jobs...");
+  console.log("Initializing database...");
 
-  // Create demo employer
-  const existingEmployer = await storage.getUserByUsername("safaricom_hr");
-  let employerId = existingEmployer?.id;
-
-  if (!existingEmployer) {
-    const hashedPassword = await hashPassword("demo123");
-    const employer = await storage.createUser({
-      username: "safaricom_hr",
-      email: "hr@safaricom.co.ke",
-      password: hashedPassword,
-      role: "employer",
-      fullName: "Safaricom Recruitment",
-      mpesaNumber: "254700000000"
-    });
-    employerId = employer.id;
-  }
-
-  // Create demo job seeker
-  const existingSeeker = await storage.getUserByUsername("john_mwangi");
-  if (!existingSeeker) {
-    const hashedPassword = await hashPassword("demo123");
+  // Create super admin account if not exists
+  const existingAdmin = await storage.getUserByUsername("superadmin");
+  if (!existingAdmin) {
+    const hashedPassword = await hashPassword("admin@2024");
     await storage.createUser({
-      username: "john_mwangi",
-      email: "john.mwangi@gmail.com",
+      username: "superadmin",
+      email: "admin@workinvest.co.ke",
       password: hashedPassword,
-      role: "seeker",
-      fullName: "John Mwangi",
-      mpesaNumber: "254712345678"
+      role: "admin",
+      fullName: "System Administrator",
+      mpesaNumber: null
     });
+    console.log("Super admin account created");
   }
 
-  if (!employerId) return;
-
-  // Kenyan Jobs
-  const kenyaJobs = [
-    {
-      title: "Data Entry Specialist - M-Pesa Reports",
-      description: "Process and verify M-Pesa transaction reports. Must be detail-oriented and proficient in Excel. Work from home opportunity.",
-      category: "data_entry",
-      budget: 1500000, // KES 15,000
-      location: "Nairobi",
-      requirements: "Proficient in MS Excel, Good typing speed, Attention to detail"
-    },
-    {
-      title: "Social Media Manager - Jumia Kenya",
-      description: "Manage social media accounts for e-commerce brand. Create engaging content for Facebook, Twitter, and Instagram.",
-      category: "digital",
-      budget: 2500000,
-      location: "Remote",
-      requirements: "2+ years social media experience, Content creation skills, Analytics knowledge"
-    },
-    {
-      title: "Content Writer - Swahili & English",
-      description: "Write blog posts, product descriptions, and marketing copy in both Swahili and English for local businesses.",
-      category: "content",
-      budget: 800000,
-      location: "Remote",
-      requirements: "Fluent in Swahili and English, SEO knowledge, Portfolio required"
-    },
-    {
-      title: "Field Research Assistant - IPSOS Kenya",
-      description: "Conduct surveys and interviews in Nairobi estates. Training provided. Transport allowance included.",
-      category: "field_work",
-      budget: 1200000,
-      location: "Nairobi",
-      requirements: "Good communication skills, Own smartphone, Flexible schedule"
-    },
-    {
-      title: "Customer Service Representative - Telkom",
-      description: "Handle customer inquiries via phone and chat. Full training provided. Work in shifts.",
-      category: "digital",
-      budget: 3500000,
-      location: "Nairobi CBD",
-      requirements: "Excellent communication, Computer literate, Customer service experience"
-    },
-    {
-      title: "Transcription - Kikuyu Language",
-      description: "Transcribe audio recordings in Kikuyu to text. Pay per audio hour completed.",
-      category: "content",
-      budget: 500000,
-      location: "Remote",
-      requirements: "Native Kikuyu speaker, Good typing speed, Reliable internet"
-    },
-    {
-      title: "Product Photography - Kilimall Sellers",
-      description: "Take professional photos of products for online sellers. Must have own camera equipment.",
-      category: "digital",
-      budget: 2000000,
-      location: "Nairobi",
-      requirements: "DSLR camera, Lighting equipment, Photo editing skills"
-    },
-    {
-      title: "Delivery Rider - Glovo Partner",
-      description: "Deliver food and packages in Westlands area. Must have own motorcycle. Flexible hours.",
-      category: "field_work",
-      budget: 4000000,
-      location: "Nairobi - Westlands",
-      requirements: "Valid driving license, Own motorcycle, Smartphone"
-    },
-    {
-      title: "Virtual Assistant - Tech Startup",
-      description: "Manage emails, schedule meetings, and handle administrative tasks for growing startup.",
-      category: "digital",
-      budget: 2000000,
-      location: "Remote",
-      requirements: "Proficient in Google Workspace, Good communication, Organized"
-    },
-    {
-      title: "Survey Data Collector - Mombasa",
-      description: "Collect household survey data using tablets. 2-week project with daily allowance.",
-      category: "field_work",
-      budget: 600000,
-      location: "Mombasa",
-      requirements: "Available for 2 weeks, Can use tablet, Good with people"
-    }
-  ];
-
-  for (const job of kenyaJobs) {
-    await storage.createJob({ ...job, employerId });
-  }
-
-  console.log(`Seeded ${kenyaJobs.length} Kenyan jobs`);
+  // No demo content - users will create real jobs
+  console.log("Database initialized. Ready for real users.");
 }

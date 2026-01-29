@@ -49,6 +49,11 @@ export interface IStorage {
   getNotifications(userId: number): Promise<Notification[]>;
   markNotificationRead(id: number): Promise<Notification>;
 
+  getAllUsers(): Promise<User[]>;
+  getAllTransactions(): Promise<Transaction[]>;
+  deleteUser(id: number): Promise<void>;
+  deleteJob(id: number): Promise<void>;
+
   sessionStore: session.Store;
 }
 
@@ -242,6 +247,31 @@ export class DatabaseStorage implements IStorage {
       .where(eq(notifications.id, id))
       .returning();
     return updated;
+  }
+
+  async getAllUsers(): Promise<User[]> {
+    return await db.select().from(users).orderBy(desc(users.createdAt));
+  }
+
+  async getAllTransactions(): Promise<Transaction[]> {
+    return await db.select().from(transactions).orderBy(desc(transactions.createdAt));
+  }
+
+  async deleteUser(id: number): Promise<void> {
+    await db.delete(applications).where(eq(applications.seekerId, id));
+    await db.delete(notifications).where(eq(notifications.userId, id));
+    const wallet = await this.getWallet(id);
+    if (wallet) {
+      await db.delete(transactions).where(eq(transactions.walletId, wallet.id));
+      await db.delete(wallets).where(eq(wallets.userId, id));
+    }
+    await db.delete(jobs).where(eq(jobs.employerId, id));
+    await db.delete(users).where(eq(users.id, id));
+  }
+
+  async deleteJob(id: number): Promise<void> {
+    await db.delete(applications).where(eq(applications.jobId, id));
+    await db.delete(jobs).where(eq(jobs.id, id));
   }
 }
 
