@@ -154,4 +154,19 @@ export function setupAuth(app: Express) {
 
     res.json({ message: "Password has been reset successfully" });
   });
+
+  // Update Profile
+  app.patch("/api/auth/profile", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    const { fullName, email, mpesaNumber } = req.body;
+    const userId = (req.user as any).id;
+    
+    try {
+      const updatedUser = await storage.updateUserProfile(userId, { fullName, email, mpesaNumber });
+      res.json(updatedUser);
+    } catch (err) {
+      res.status(500).json({ message: "Failed to update profile" });
+    }
+  });
 }

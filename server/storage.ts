@@ -53,6 +53,7 @@ export interface IStorage {
   getAllTransactions(): Promise<Transaction[]>;
   deleteUser(id: number): Promise<void>;
   deleteJob(id: number): Promise<void>;
+  updateUserProfile(userId: number, data: { fullName?: string; email?: string; mpesaNumber?: string }): Promise<User>;
 
   sessionStore: session.Store;
 }
@@ -272,6 +273,19 @@ export class DatabaseStorage implements IStorage {
   async deleteJob(id: number): Promise<void> {
     await db.delete(applications).where(eq(applications.jobId, id));
     await db.delete(jobs).where(eq(jobs.id, id));
+  }
+
+  async updateUserProfile(userId: number, data: { fullName?: string; email?: string; mpesaNumber?: string }): Promise<User> {
+    const updateData: any = {};
+    if (data.fullName) updateData.fullName = data.fullName;
+    if (data.email !== undefined) updateData.email = data.email;
+    if (data.mpesaNumber !== undefined) updateData.mpesaNumber = data.mpesaNumber;
+    
+    const [updated] = await db.update(users)
+      .set(updateData)
+      .where(eq(users.id, userId))
+      .returning();
+    return updated;
   }
 }
 
