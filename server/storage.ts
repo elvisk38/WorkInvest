@@ -1,14 +1,16 @@
 import { db } from "./db";
 import {
   users, jobs, applications, wallets, transactions, notifications, passwordResetTokens,
+  withdrawalRequests, escrowFunding, platformConfig,
   type User, type InsertUser,
   type Job, type InsertJob,
   type Application, type InsertApplication,
   type Wallet, type Transaction,
   type Notification, type InsertNotification,
-  type PasswordResetToken
+  type PasswordResetToken,
+  type WithdrawalRequest, type EscrowFunding, type PlatformConfig
 } from "@shared/schema";
-import { eq, desc, and, like, or } from "drizzle-orm";
+import { eq, desc, and, like, or, sql } from "drizzle-orm";
 import session from "express-session";
 import connectPg from "connect-pg-simple";
 import { pool } from "./db";
@@ -59,6 +61,44 @@ export interface IStorage {
   assignJobToSeeker(jobId: number, seekerId: number): Promise<Job>;
   updateJobPaymentStatus(jobId: number, isPaid: boolean, paidAmount: number): Promise<Job>;
   processJobPayment(employerId: number, seekerId: number, jobId: number, amount: number): Promise<{ success: boolean; message: string }>;
+
+  // Enhanced wallet methods
+  getWalletById(walletId: number): Promise<Wallet | undefined>;
+  getUserWallet(userId: number): Promise<Wallet | undefined>;
+  getEscrowWallet(jobId: number): Promise<Wallet | undefined>;
+  getPlatformWallet(): Promise<Wallet | undefined>;
+  createEscrowWallet(jobId: number): Promise<Wallet>;
+  updateWalletBalanceById(walletId: number, amount: number): Promise<Wallet>;
+  freezeWalletBalance(walletId: number, amount: number): Promise<Wallet>;
+  unfreezeWalletBalance(walletId: number, amount: number): Promise<Wallet>;
+
+  // Atomic transfer operations
+  atomicTransfer(fromWalletId: number, toWalletId: number, amount: number, type: Transaction['type'], reference: string, description: string, externalRef?: string): Promise<{ success: boolean; message: string; transactionId?: number }>;
+  releaseEscrowWithCommission(jobId: number, seekerId: number): Promise<{ success: boolean; message: string; seekerAmount?: number; platformFee?: number }>;
+
+  // Escrow funding methods
+  createEscrowFunding(jobId: number, employerId: number, escrowWalletId: number, amount: number, pesapalOrderId?: string): Promise<EscrowFunding>;
+  getEscrowFunding(jobId: number): Promise<EscrowFunding | undefined>;
+  getEscrowFundingByOrderId(orderId: string): Promise<EscrowFunding | undefined>;
+  updateEscrowFundingStatus(id: number, status: EscrowFunding['status'], pesapalData?: Partial<EscrowFunding>): Promise<EscrowFunding>;
+  fundEscrow(escrowFundingId: number, pesapalTrackingId: string, pesapalTransactionId: string, paymentMethod: string): Promise<{ success: boolean; message: string }>;
+
+  // Withdrawal methods
+  createWithdrawalRequest(userId: number, walletId: number, amount: number, phoneNumber: string): Promise<WithdrawalRequest>;
+  getWithdrawalRequest(id: number): Promise<WithdrawalRequest | undefined>;
+  getWithdrawalsByUser(userId: number): Promise<WithdrawalRequest[]>;
+  getPendingWithdrawals(): Promise<WithdrawalRequest[]>;
+  updateWithdrawalStatus(id: number, status: WithdrawalRequest['status'], mpesaData?: Partial<WithdrawalRequest>): Promise<WithdrawalRequest>;
+  processWithdrawalSuccess(withdrawalId: number, mpesaTransactionId: string): Promise<{ success: boolean; message: string }>;
+  processWithdrawalFailure(withdrawalId: number, reason: string): Promise<{ success: boolean; message: string }>;
+
+  // Platform config methods
+  getPlatformConfig(key: string): Promise<string | undefined>;
+  setPlatformConfig(key: string, value: string, description?: string): Promise<PlatformConfig>;
+  getPlatformFeePercent(): Promise<number>;
+
+  // Refund methods
+  refundEscrow(jobId: number, reason?: string): Promise<{ success: boolean; message: string }>;
 
   sessionStore: session.Store;
 }
@@ -362,6 +402,497 @@ export class DatabaseStorage implements IStorage {
     await this.updateJobPaymentStatus(jobId, true, amount);
 
     return { success: true, message: "Payment processed successfully" };
+  }
+
+  // Enhanced wallet methods
+  async getWalletById(walletId: number): Promise<Wallet | undefined> {
+    const [wallet] = await db.select().from(wallets).where(eq(wallets.id, walletId));
+    return wallet;
+  }
+
+  async getUserWallet(userId: number): Promise<Wallet | undefined> {
+    const [wallet] = await db.select().from(wallets)
+      .where(and(eq(wallets.userId, userId), eq(wallets.walletType, 'user')));
+    return wallet;
+  }
+
+  async getEscrowWallet(jobId: number): Promise<Wallet | undefined> {
+    const [wallet] = await db.select().from(wallets)
+      .where(and(eq(wallets.jobId, jobId), eq(wallets.walletType, 'escrow')));
+    return wallet;
+  }
+
+  async getPlatformWallet(): Promise<Wallet | undefined> {
+    const [wallet] = await db.select().from(wallets)
+      .where(eq(wallets.walletType, 'platform'));
+    return wallet;
+  }
+
+  async createEscrowWallet(jobId: number): Promise<Wallet> {
+    const [wallet] = await db.insert(wallets).values({
+      userId: null,
+      walletType: 'escrow',
+      jobId,
+      balance: 0,
+      frozenBalance: 0,
+      currency: 'KES'
+    }).returning();
+    return wallet;
+  }
+
+  async updateWalletBalanceById(walletId: number, amount: number): Promise<Wallet> {
+    const wallet = await this.getWalletById(walletId);
+    if (!wallet) {
+      throw new Error('Wallet not found');
+    }
+    const [updated] = await db.update(wallets)
+      .set({ balance: wallet.balance + amount })
+      .where(eq(wallets.id, walletId))
+      .returning();
+    return updated;
+  }
+
+  async freezeWalletBalance(walletId: number, amount: number): Promise<Wallet> {
+    const wallet = await this.getWalletById(walletId);
+    if (!wallet) {
+      throw new Error('Wallet not found');
+    }
+    if (wallet.balance < amount) {
+      throw new Error('Insufficient balance to freeze');
+    }
+    const [updated] = await db.update(wallets)
+      .set({ 
+        balance: wallet.balance - amount,
+        frozenBalance: wallet.frozenBalance + amount 
+      })
+      .where(eq(wallets.id, walletId))
+      .returning();
+    return updated;
+  }
+
+  async unfreezeWalletBalance(walletId: number, amount: number): Promise<Wallet> {
+    const wallet = await this.getWalletById(walletId);
+    if (!wallet) {
+      throw new Error('Wallet not found');
+    }
+    if (wallet.frozenBalance < amount) {
+      throw new Error('Insufficient frozen balance');
+    }
+    const [updated] = await db.update(wallets)
+      .set({ 
+        balance: wallet.balance + amount,
+        frozenBalance: wallet.frozenBalance - amount 
+      })
+      .where(eq(wallets.id, walletId))
+      .returning();
+    return updated;
+  }
+
+  // Atomic transfer operations
+  async atomicTransfer(
+    fromWalletId: number, 
+    toWalletId: number, 
+    amount: number, 
+    type: Transaction['type'], 
+    reference: string, 
+    description: string,
+    externalRef?: string
+  ): Promise<{ success: boolean; message: string; transactionId?: number }> {
+    try {
+      const fromWallet = await this.getWalletById(fromWalletId);
+      const toWallet = await this.getWalletById(toWalletId);
+      
+      if (!fromWallet || !toWallet) {
+        return { success: false, message: 'One or both wallets not found' };
+      }
+      
+      if (fromWallet.balance < amount) {
+        return { success: false, message: 'Insufficient balance in source wallet' };
+      }
+
+      // Deduct from source wallet
+      await db.update(wallets)
+        .set({ balance: fromWallet.balance - amount })
+        .where(eq(wallets.id, fromWalletId));
+
+      // Credit to destination wallet
+      await db.update(wallets)
+        .set({ balance: toWallet.balance + amount })
+        .where(eq(wallets.id, toWalletId));
+
+      // Create transaction record (debit)
+      await db.insert(transactions).values({
+        walletId: fromWalletId,
+        fromWalletId,
+        toWalletId,
+        type,
+        amount,
+        reference,
+        externalRef,
+        description: `${description} (debit)`,
+        status: 'completed'
+      });
+
+      // Create transaction record (credit)
+      const [creditTx] = await db.insert(transactions).values({
+        walletId: toWalletId,
+        fromWalletId,
+        toWalletId,
+        type,
+        amount,
+        reference,
+        externalRef,
+        description: `${description} (credit)`,
+        status: 'completed'
+      }).returning();
+
+      return { success: true, message: 'Transfer completed successfully', transactionId: creditTx.id };
+    } catch (error) {
+      console.error('Atomic transfer error:', error);
+      return { success: false, message: 'Transfer failed: ' + (error as Error).message };
+    }
+  }
+
+  async releaseEscrowWithCommission(jobId: number, seekerId: number): Promise<{ success: boolean; message: string; seekerAmount?: number; platformFee?: number }> {
+    try {
+      const escrowWallet = await this.getEscrowWallet(jobId);
+      if (!escrowWallet) {
+        return { success: false, message: 'Escrow wallet not found for this job' };
+      }
+
+      if (escrowWallet.balance <= 0) {
+        return { success: false, message: 'No funds in escrow' };
+      }
+
+      const seekerWallet = await this.getUserWallet(seekerId);
+      if (!seekerWallet) {
+        return { success: false, message: 'Seeker wallet not found' };
+      }
+
+      const platformWallet = await this.getPlatformWallet();
+      if (!platformWallet) {
+        return { success: false, message: 'Platform wallet not found' };
+      }
+
+      const feePercent = await this.getPlatformFeePercent();
+      const totalAmount = escrowWallet.balance;
+      const platformFee = Math.floor(totalAmount * feePercent / 100);
+      const seekerAmount = totalAmount - platformFee;
+
+      const reference = `REL-${jobId}-${Date.now()}`;
+
+      // Transfer platform fee
+      if (platformFee > 0) {
+        await this.atomicTransfer(
+          escrowWallet.id,
+          platformWallet.id,
+          platformFee,
+          'platform_fee',
+          reference,
+          `Platform fee for job #${jobId}`
+        );
+      }
+
+      // Transfer remaining to seeker
+      await this.atomicTransfer(
+        escrowWallet.id,
+        seekerWallet.id,
+        seekerAmount,
+        'release_escrow',
+        reference,
+        `Payment release for job #${jobId}`
+      );
+
+      // Update escrow funding status
+      const funding = await this.getEscrowFunding(jobId);
+      if (funding) {
+        await this.updateEscrowFundingStatus(funding.id, 'released');
+      }
+
+      // Update job payment status
+      await this.updateJobPaymentStatus(jobId, true, totalAmount);
+
+      return { 
+        success: true, 
+        message: 'Escrow released successfully',
+        seekerAmount,
+        platformFee
+      };
+    } catch (error) {
+      console.error('Release escrow error:', error);
+      return { success: false, message: 'Failed to release escrow: ' + (error as Error).message };
+    }
+  }
+
+  // Escrow funding methods
+  async createEscrowFunding(jobId: number, employerId: number, escrowWalletId: number, amount: number, pesapalOrderId?: string): Promise<EscrowFunding> {
+    const [funding] = await db.insert(escrowFunding).values({
+      jobId,
+      employerId,
+      escrowWalletId,
+      amount,
+      pesapalOrderId,
+      status: 'pending'
+    }).returning();
+    return funding;
+  }
+
+  async getEscrowFunding(jobId: number): Promise<EscrowFunding | undefined> {
+    const [funding] = await db.select().from(escrowFunding).where(eq(escrowFunding.jobId, jobId));
+    return funding;
+  }
+
+  async getEscrowFundingByOrderId(orderId: string): Promise<EscrowFunding | undefined> {
+    const [funding] = await db.select().from(escrowFunding).where(eq(escrowFunding.pesapalOrderId, orderId));
+    return funding;
+  }
+
+  async updateEscrowFundingStatus(id: number, status: EscrowFunding['status'], pesapalData?: Partial<EscrowFunding>): Promise<EscrowFunding> {
+    const updateData: any = { status };
+    if (pesapalData) {
+      Object.assign(updateData, pesapalData);
+    }
+    if (status === 'funded') {
+      updateData.fundedAt = new Date();
+    } else if (status === 'released') {
+      updateData.releasedAt = new Date();
+    } else if (status === 'refunded') {
+      updateData.refundedAt = new Date();
+    }
+    const [updated] = await db.update(escrowFunding)
+      .set(updateData)
+      .where(eq(escrowFunding.id, id))
+      .returning();
+    return updated;
+  }
+
+  async fundEscrow(escrowFundingId: number, pesapalTrackingId: string, pesapalTransactionId: string, paymentMethod: string): Promise<{ success: boolean; message: string }> {
+    try {
+      const [funding] = await db.select().from(escrowFunding).where(eq(escrowFunding.id, escrowFundingId));
+      if (!funding) {
+        return { success: false, message: 'Escrow funding not found' };
+      }
+
+      if (funding.status === 'funded') {
+        return { success: false, message: 'Escrow already funded' };
+      }
+
+      // Get or create escrow wallet
+      let escrowWallet = await this.getWalletById(funding.escrowWalletId);
+      if (!escrowWallet) {
+        return { success: false, message: 'Escrow wallet not found' };
+      }
+
+      // Credit the escrow wallet
+      await db.update(wallets)
+        .set({ balance: escrowWallet.balance + funding.amount })
+        .where(eq(wallets.id, escrowWallet.id));
+
+      // Create transaction record
+      await db.insert(transactions).values({
+        walletId: escrowWallet.id,
+        toWalletId: escrowWallet.id,
+        type: 'fund_escrow',
+        amount: funding.amount,
+        reference: `ESC-${funding.jobId}-${Date.now()}`,
+        externalRef: pesapalTrackingId,
+        description: `Escrow funded for job #${funding.jobId}`,
+        status: 'completed',
+        metadata: JSON.stringify({ pesapalTransactionId, paymentMethod })
+      });
+
+      // Update funding status
+      await this.updateEscrowFundingStatus(funding.id, 'funded', {
+        pesapalTrackingId,
+        pesapalTransactionId,
+        pesapalPaymentMethod: paymentMethod,
+        pesapalVerified: true
+      });
+
+      return { success: true, message: 'Escrow funded successfully' };
+    } catch (error) {
+      console.error('Fund escrow error:', error);
+      return { success: false, message: 'Failed to fund escrow: ' + (error as Error).message };
+    }
+  }
+
+  // Withdrawal methods
+  async createWithdrawalRequest(userId: number, walletId: number, amount: number, phoneNumber: string): Promise<WithdrawalRequest> {
+    // Freeze the amount in the wallet
+    await this.freezeWalletBalance(walletId, amount);
+
+    const [request] = await db.insert(withdrawalRequests).values({
+      userId,
+      walletId,
+      amount,
+      phoneNumber,
+      status: 'pending'
+    }).returning();
+    return request;
+  }
+
+  async getWithdrawalRequest(id: number): Promise<WithdrawalRequest | undefined> {
+    const [request] = await db.select().from(withdrawalRequests).where(eq(withdrawalRequests.id, id));
+    return request;
+  }
+
+  async getWithdrawalsByUser(userId: number): Promise<WithdrawalRequest[]> {
+    return await db.select().from(withdrawalRequests)
+      .where(eq(withdrawalRequests.userId, userId))
+      .orderBy(desc(withdrawalRequests.requestedAt));
+  }
+
+  async getPendingWithdrawals(): Promise<WithdrawalRequest[]> {
+    return await db.select().from(withdrawalRequests)
+      .where(eq(withdrawalRequests.status, 'pending'))
+      .orderBy(withdrawalRequests.requestedAt);
+  }
+
+  async updateWithdrawalStatus(id: number, status: WithdrawalRequest['status'], mpesaData?: Partial<WithdrawalRequest>): Promise<WithdrawalRequest> {
+    const updateData: any = { status };
+    if (mpesaData) {
+      Object.assign(updateData, mpesaData);
+    }
+    if (status === 'completed' || status === 'failed') {
+      updateData.processedAt = new Date();
+    }
+    const [updated] = await db.update(withdrawalRequests)
+      .set(updateData)
+      .where(eq(withdrawalRequests.id, id))
+      .returning();
+    return updated;
+  }
+
+  async processWithdrawalSuccess(withdrawalId: number, mpesaTransactionId: string): Promise<{ success: boolean; message: string }> {
+    try {
+      const request = await this.getWithdrawalRequest(withdrawalId);
+      if (!request) {
+        return { success: false, message: 'Withdrawal request not found' };
+      }
+
+      // Deduct from frozen balance (already frozen when request was created)
+      const wallet = await this.getWalletById(request.walletId);
+      if (!wallet) {
+        return { success: false, message: 'Wallet not found' };
+      }
+
+      await db.update(wallets)
+        .set({ frozenBalance: wallet.frozenBalance - request.amount })
+        .where(eq(wallets.id, wallet.id));
+
+      // Create transaction record
+      await db.insert(transactions).values({
+        walletId: request.walletId,
+        fromWalletId: request.walletId,
+        type: 'withdrawal',
+        amount: request.amount,
+        reference: `WD-${withdrawalId}`,
+        externalRef: mpesaTransactionId,
+        description: `M-Pesa withdrawal to ${request.phoneNumber}`,
+        status: 'completed'
+      });
+
+      // Update withdrawal status
+      await this.updateWithdrawalStatus(withdrawalId, 'completed', {
+        mpesaTransactionId
+      });
+
+      return { success: true, message: 'Withdrawal processed successfully' };
+    } catch (error) {
+      console.error('Process withdrawal success error:', error);
+      return { success: false, message: 'Failed to process withdrawal: ' + (error as Error).message };
+    }
+  }
+
+  async processWithdrawalFailure(withdrawalId: number, reason: string): Promise<{ success: boolean; message: string }> {
+    try {
+      const request = await this.getWithdrawalRequest(withdrawalId);
+      if (!request) {
+        return { success: false, message: 'Withdrawal request not found' };
+      }
+
+      // Unfreeze the amount (return to available balance)
+      await this.unfreezeWalletBalance(request.walletId, request.amount);
+
+      // Update withdrawal status
+      await this.updateWithdrawalStatus(withdrawalId, 'failed', {
+        failureReason: reason
+      });
+
+      return { success: true, message: 'Withdrawal marked as failed and funds returned' };
+    } catch (error) {
+      console.error('Process withdrawal failure error:', error);
+      return { success: false, message: 'Failed to process withdrawal failure: ' + (error as Error).message };
+    }
+  }
+
+  // Platform config methods
+  async getPlatformConfig(key: string): Promise<string | undefined> {
+    const [config] = await db.select().from(platformConfig).where(eq(platformConfig.key, key));
+    return config?.value;
+  }
+
+  async setPlatformConfig(key: string, value: string, description?: string): Promise<PlatformConfig> {
+    const existing = await this.getPlatformConfig(key);
+    if (existing !== undefined) {
+      const [updated] = await db.update(platformConfig)
+        .set({ value, description, updatedAt: new Date() })
+        .where(eq(platformConfig.key, key))
+        .returning();
+      return updated;
+    }
+    const [config] = await db.insert(platformConfig).values({ key, value, description }).returning();
+    return config;
+  }
+
+  async getPlatformFeePercent(): Promise<number> {
+    const value = await this.getPlatformConfig('PLATFORM_FEE_PERCENT');
+    return value ? parseFloat(value) : 10; // Default 10%
+  }
+
+  // Refund methods
+  async refundEscrow(jobId: number, reason?: string): Promise<{ success: boolean; message: string }> {
+    try {
+      const escrowWallet = await this.getEscrowWallet(jobId);
+      if (!escrowWallet) {
+        return { success: false, message: 'Escrow wallet not found' };
+      }
+
+      if (escrowWallet.balance <= 0) {
+        return { success: false, message: 'No funds in escrow to refund' };
+      }
+
+      const funding = await this.getEscrowFunding(jobId);
+      if (!funding) {
+        return { success: false, message: 'Escrow funding record not found' };
+      }
+
+      const employerWallet = await this.getUserWallet(funding.employerId);
+      if (!employerWallet) {
+        return { success: false, message: 'Employer wallet not found' };
+      }
+
+      const amount = escrowWallet.balance;
+      const reference = `REF-${jobId}-${Date.now()}`;
+
+      // Transfer back to employer
+      await this.atomicTransfer(
+        escrowWallet.id,
+        employerWallet.id,
+        amount,
+        'refund',
+        reference,
+        `Escrow refund for job #${jobId}${reason ? ': ' + reason : ''}`
+      );
+
+      // Update escrow funding status
+      await this.updateEscrowFundingStatus(funding.id, 'refunded');
+
+      return { success: true, message: 'Escrow refunded successfully' };
+    } catch (error) {
+      console.error('Refund escrow error:', error);
+      return { success: false, message: 'Failed to refund escrow: ' + (error as Error).message };
+    }
   }
 }
 

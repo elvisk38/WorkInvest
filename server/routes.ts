@@ -404,6 +404,469 @@ export async function registerRoutes(
     });
   });
 
+  // === ESCROW ROUTES ===
+  
+  // Initialize escrow for a job
+  app.post("/api/escrow/initialize", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'employer') {
+      return res.status(401).json({ message: "Only employers can initialize escrow" });
+    }
+    
+    try {
+      const { jobId } = req.body;
+      const job = await storage.getJob(jobId);
+      
+      if (!job) {
+        return res.status(404).json({ message: "Job not found" });
+      }
+      if (job.employerId !== req.user.id) {
+        return res.status(403).json({ message: "You don't own this job" });
+      }
+      
+      // Check if escrow already exists
+      const existingFunding = await storage.getEscrowFunding(jobId);
+      if (existingFunding) {
+        return res.status(400).json({ message: "Escrow already initialized for this job", funding: existingFunding });
+      }
+      
+      // Create escrow wallet
+      const escrowWallet = await storage.createEscrowWallet(jobId);
+      
+      // Create escrow funding record
+      const funding = await storage.createEscrowFunding(
+        jobId,
+        req.user.id,
+        escrowWallet.id,
+        job.budget
+      );
+      
+      res.status(201).json({ 
+        message: "Escrow initialized successfully",
+        funding,
+        escrowWallet 
+      });
+    } catch (e) {
+      console.error("Initialize escrow error:", e);
+      res.status(500).json({ message: "Failed to initialize escrow" });
+    }
+  });
+
+  // Get escrow status for a job
+  app.get("/api/escrow/:jobId/status", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    const jobId = parseInt(req.params.jobId as string);
+    const funding = await storage.getEscrowFunding(jobId);
+    
+    if (!funding) {
+      return res.json({ status: 'not_initialized', funded: false, balance: 0 });
+    }
+    
+    const escrowWallet = await storage.getWalletById(funding.escrowWalletId);
+    
+    res.json({
+      status: funding.status,
+      funded: funding.status === 'funded',
+      balance: escrowWallet?.balance || 0,
+      amount: funding.amount,
+      fundedAt: funding.fundedAt,
+      pesapalVerified: funding.pesapalVerified
+    });
+  });
+
+  // Pesapal IPN callback (webhook)
+  app.post("/api/pesapal/ipn", async (req, res) => {
+    try {
+      const { OrderTrackingId, OrderMerchantReference, OrderNotificationType } = req.body;
+      
+      console.log("Pesapal IPN received:", { OrderTrackingId, OrderMerchantReference, OrderNotificationType });
+      
+      if (OrderNotificationType !== 'IPNCHANGE') {
+        return res.json({ orderNotificationType: "IPNCHANGE", orderTrackingId: OrderTrackingId, orderMerchantReference: OrderMerchantReference, status: 200 });
+      }
+      
+      // Import pesapal service dynamically to avoid startup issues
+      const { verifyTransaction } = await import("./services/pesapal");
+      
+      // Verify transaction with Pesapal
+      const verification = await verifyTransaction(OrderTrackingId);
+      
+      if (!verification.verified) {
+        console.log("Pesapal transaction not verified:", verification);
+        return res.json({ orderNotificationType: "IPNCHANGE", orderTrackingId: OrderTrackingId, orderMerchantReference: OrderMerchantReference, status: 200 });
+      }
+      
+      // Find escrow funding by order ID
+      const funding = await storage.getEscrowFundingByOrderId(OrderMerchantReference);
+      if (!funding) {
+        console.log("Escrow funding not found for order:", OrderMerchantReference);
+        return res.json({ orderNotificationType: "IPNCHANGE", orderTrackingId: OrderTrackingId, orderMerchantReference: OrderMerchantReference, status: 200 });
+      }
+      
+      // Fund the escrow
+      const result = await storage.fundEscrow(
+        funding.id,
+        OrderTrackingId,
+        verification.transactionId,
+        verification.paymentMethod
+      );
+      
+      if (result.success) {
+        // Notify employer
+        await storage.createNotification({
+          userId: funding.employerId,
+          title: "Escrow Funded",
+          message: `Your escrow for job has been funded successfully via ${verification.paymentMethod}`,
+          type: "success"
+        });
+      }
+      
+      res.json({ orderNotificationType: "IPNCHANGE", orderTrackingId: OrderTrackingId, orderMerchantReference: OrderMerchantReference, status: 200 });
+    } catch (e) {
+      console.error("Pesapal IPN error:", e);
+      res.status(500).json({ message: "IPN processing failed" });
+    }
+  });
+
+  // Release escrow to seeker (after job approval)
+  app.post("/api/escrow/:jobId/release", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    const jobId = parseInt(req.params.jobId as string);
+    const job = await storage.getJob(jobId);
+    
+    if (!job) {
+      return res.status(404).json({ message: "Job not found" });
+    }
+    
+    // Only employer or admin can release escrow
+    if (req.user.role !== 'admin' && job.employerId !== req.user.id) {
+      return res.status(403).json({ message: "You don't have permission to release escrow" });
+    }
+    
+    // Job must be approved
+    if (job.status !== 'approved') {
+      return res.status(400).json({ message: "Job must be approved before releasing escrow" });
+    }
+    
+    if (!job.assignedSeekerId) {
+      return res.status(400).json({ message: "No seeker assigned to this job" });
+    }
+    
+    if (job.isPaid) {
+      return res.status(400).json({ message: "Escrow already released for this job" });
+    }
+    
+    const result = await storage.releaseEscrowWithCommission(jobId, job.assignedSeekerId);
+    
+    if (result.success) {
+      // Notify seeker
+      await storage.createNotification({
+        userId: job.assignedSeekerId,
+        title: "Payment Received",
+        message: `You received KES ${(result.seekerAmount! / 100).toLocaleString()} for completing "${job.title}"`,
+        type: "success"
+      });
+      
+      res.json({ 
+        message: "Escrow released successfully",
+        seekerAmount: result.seekerAmount,
+        platformFee: result.platformFee
+      });
+    } else {
+      res.status(400).json({ message: result.message });
+    }
+  });
+
+  // Refund escrow to employer
+  app.post("/api/escrow/:jobId/refund", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    const jobId = parseInt(req.params.jobId as string);
+    const { reason } = req.body;
+    const job = await storage.getJob(jobId);
+    
+    if (!job) {
+      return res.status(404).json({ message: "Job not found" });
+    }
+    
+    // Only employer or admin can refund escrow
+    if (req.user.role !== 'admin' && job.employerId !== req.user.id) {
+      return res.status(403).json({ message: "You don't have permission to refund escrow" });
+    }
+    
+    // Can only refund if job is not completed/paid
+    if (job.isPaid) {
+      return res.status(400).json({ message: "Cannot refund after payment was released" });
+    }
+    
+    const result = await storage.refundEscrow(jobId, reason);
+    
+    if (result.success) {
+      // Update job status
+      await storage.updateJobStatus(jobId, 'rejected');
+      
+      res.json({ message: "Escrow refunded successfully" });
+    } else {
+      res.status(400).json({ message: result.message });
+    }
+  });
+
+  // === WITHDRAWAL ROUTES ===
+  
+  // Request withdrawal
+  app.post("/api/withdrawals/request", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'seeker') {
+      return res.status(401).json({ message: "Only job seekers can request withdrawals" });
+    }
+    
+    try {
+      const { amount, phoneNumber } = req.body;
+      
+      if (!amount || amount <= 0) {
+        return res.status(400).json({ message: "Invalid withdrawal amount" });
+      }
+      
+      if (!phoneNumber) {
+        return res.status(400).json({ message: "Phone number is required" });
+      }
+      
+      // Get min/max withdrawal limits
+      const minWithdrawal = parseInt(await storage.getPlatformConfig('MIN_WITHDRAWAL_AMOUNT') || '100') * 100;
+      const maxWithdrawal = parseInt(await storage.getPlatformConfig('MAX_WITHDRAWAL_AMOUNT') || '150000') * 100;
+      
+      if (amount < minWithdrawal) {
+        return res.status(400).json({ message: `Minimum withdrawal is KES ${minWithdrawal / 100}` });
+      }
+      
+      if (amount > maxWithdrawal) {
+        return res.status(400).json({ message: `Maximum withdrawal is KES ${maxWithdrawal / 100}` });
+      }
+      
+      const wallet = await storage.getUserWallet(req.user.id);
+      if (!wallet) {
+        return res.status(400).json({ message: "Wallet not found" });
+      }
+      
+      if (wallet.balance < amount) {
+        return res.status(400).json({ message: "Insufficient balance" });
+      }
+      
+      // Block withdrawal from escrow wallets
+      if (wallet.walletType === 'escrow') {
+        return res.status(400).json({ message: "Cannot withdraw from escrow wallets" });
+      }
+      
+      const request = await storage.createWithdrawalRequest(
+        req.user.id,
+        wallet.id,
+        amount,
+        phoneNumber
+      );
+      
+      res.status(201).json({ 
+        message: "Withdrawal request created. Processing will begin shortly.",
+        request 
+      });
+    } catch (e) {
+      console.error("Withdrawal request error:", e);
+      res.status(500).json({ message: "Failed to create withdrawal request" });
+    }
+  });
+
+  // Get user's withdrawals
+  app.get("/api/withdrawals", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    const withdrawals = await storage.getWithdrawalsByUser(req.user.id);
+    res.json(withdrawals);
+  });
+
+  // Get withdrawal by ID
+  app.get("/api/withdrawals/:id", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    
+    const withdrawal = await storage.getWithdrawalRequest(parseInt(req.params.id as string));
+    
+    if (!withdrawal) {
+      return res.status(404).json({ message: "Withdrawal not found" });
+    }
+    
+    if (withdrawal.userId !== req.user.id && req.user.role !== 'admin') {
+      return res.status(403).json({ message: "Access denied" });
+    }
+    
+    res.json(withdrawal);
+  });
+
+  // Process withdrawal (admin only - triggers M-Pesa B2C)
+  app.post("/api/withdrawals/:id/process", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'admin') {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+    
+    const withdrawalId = parseInt(req.params.id as string);
+    const withdrawal = await storage.getWithdrawalRequest(withdrawalId);
+    
+    if (!withdrawal) {
+      return res.status(404).json({ message: "Withdrawal not found" });
+    }
+    
+    if (withdrawal.status !== 'pending') {
+      return res.status(400).json({ message: "Withdrawal already processed" });
+    }
+    
+    try {
+      const { initiateB2CPayment, generateConversationId } = await import("./services/mpesa");
+      
+      const conversationId = generateConversationId();
+      const baseUrl = process.env.APP_URL || 'https://workinvest.replit.app';
+      
+      const result = await initiateB2CPayment(
+        withdrawal.phoneNumber,
+        withdrawal.amount,
+        conversationId,
+        `${baseUrl}/api/mpesa/b2c/callback`,
+        `${baseUrl}/api/mpesa/b2c/timeout`,
+        `WorkInvest Withdrawal #${withdrawalId}`
+      );
+      
+      // Update withdrawal status to processing
+      await storage.updateWithdrawalStatus(withdrawalId, 'processing', {
+        mpesaConversationId: result.ConversationID
+      });
+      
+      res.json({ 
+        message: "Withdrawal processing initiated",
+        conversationId: result.ConversationID
+      });
+    } catch (e) {
+      console.error("M-Pesa B2C error:", e);
+      
+      // Mark as failed
+      await storage.processWithdrawalFailure(withdrawalId, (e as Error).message);
+      
+      res.status(500).json({ message: "Failed to process withdrawal" });
+    }
+  });
+
+  // M-Pesa B2C callback
+  app.post("/api/mpesa/b2c/callback", async (req, res) => {
+    try {
+      const { parseB2CCallback } = await import("./services/mpesa");
+      const result = parseB2CCallback(req.body);
+      
+      console.log("M-Pesa B2C callback:", result);
+      
+      // Find withdrawal by conversation ID
+      const withdrawals = await storage.getPendingWithdrawals();
+      const withdrawal = withdrawals.find(w => 
+        w.mpesaConversationId === result.conversationId || 
+        w.mpesaConversationId === result.originatorConversationId
+      );
+      
+      if (!withdrawal) {
+        console.log("Withdrawal not found for conversation:", result.conversationId);
+        return res.json({ ResultCode: 0, ResultDesc: "Accepted" });
+      }
+      
+      if (result.success) {
+        await storage.processWithdrawalSuccess(withdrawal.id, result.transactionId);
+        
+        // Notify user
+        const user = await storage.getUser(withdrawal.userId);
+        if (user) {
+          await storage.createNotification({
+            userId: user.id,
+            title: "Withdrawal Successful",
+            message: `KES ${(withdrawal.amount / 100).toLocaleString()} sent to ${withdrawal.phoneNumber}`,
+            type: "success"
+          });
+        }
+      } else {
+        await storage.processWithdrawalFailure(withdrawal.id, result.resultDesc);
+        
+        // Notify user
+        const user = await storage.getUser(withdrawal.userId);
+        if (user) {
+          await storage.createNotification({
+            userId: user.id,
+            title: "Withdrawal Failed",
+            message: `Your withdrawal of KES ${(withdrawal.amount / 100).toLocaleString()} failed: ${result.resultDesc}`,
+            type: "error"
+          });
+        }
+      }
+      
+      res.json({ ResultCode: 0, ResultDesc: "Accepted" });
+    } catch (e) {
+      console.error("M-Pesa callback error:", e);
+      res.json({ ResultCode: 0, ResultDesc: "Accepted" });
+    }
+  });
+
+  // M-Pesa B2C timeout
+  app.post("/api/mpesa/b2c/timeout", async (req, res) => {
+    console.log("M-Pesa B2C timeout:", req.body);
+    res.json({ ResultCode: 0, ResultDesc: "Accepted" });
+  });
+
+  // === PLATFORM CONFIG ROUTES (Admin only) ===
+  app.get("/api/config/:key", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'admin') {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+    
+    const value = await storage.getPlatformConfig(req.params.key as string);
+    if (value === undefined) {
+      return res.status(404).json({ message: "Config not found" });
+    }
+    
+    res.json({ key: req.params.key, value });
+  });
+
+  app.put("/api/config/:key", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'admin') {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+    
+    const { value, description } = req.body;
+    const config = await storage.setPlatformConfig(req.params.key as string, value, description);
+    res.json(config);
+  });
+
+  // Get platform wallet stats (admin only)
+  app.get("/api/admin/platform-wallet", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'admin') {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+    
+    const platformWallet = await storage.getPlatformWallet();
+    if (!platformWallet) {
+      return res.status(404).json({ message: "Platform wallet not found" });
+    }
+    
+    const transactions = await storage.getTransactions(platformWallet.id);
+    
+    res.json({
+      wallet: platformWallet,
+      totalCommissions: transactions
+        .filter(t => t.type === 'platform_fee' && t.status === 'completed')
+        .reduce((sum, t) => sum + t.amount, 0),
+      recentTransactions: transactions.slice(0, 20)
+    });
+  });
+
+  // Get pending withdrawals (admin only)
+  app.get("/api/admin/withdrawals/pending", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'admin') {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+    
+    const withdrawals = await storage.getPendingWithdrawals();
+    res.json(withdrawals);
+  });
+
   // === ADMIN ROUTES ===
   app.get("/api/admin/stats", async (req, res) => {
     if (!req.isAuthenticated() || req.user.role !== 'admin') {
