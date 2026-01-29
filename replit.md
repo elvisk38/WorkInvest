@@ -53,13 +53,51 @@ Preferred communication style: Simple, everyday language.
 5. **Employer reviews** → Job status: `approved` or `rejected`
 6. **Employer pays** → Money transfers from employer wallet to seeker wallet, Job status: `paid`/`completed`
 
-### Payment Flow (Employer → Seeker)
-- When employer approves work and processes payment:
-  1. System checks employer has sufficient wallet balance
-  2. Deducts amount from employer wallet (payment_out transaction)
-  3. Credits amount to seeker wallet (payment_in transaction)
-  4. Updates job with payment details (isPaid, paidAt, paidAmount)
-  5. Sends notification to seeker about payment received
+### Payment Flow (Escrow-Based)
+
+#### Wallet Types
+- **User Wallets**: Personal wallets for seekers and employers
+- **Escrow Wallets**: Per-job escrow holding funds until work completion
+- **Platform Wallet**: Collects commission fees (10% default, configurable)
+
+#### Escrow Funding Flow (Pesapal Integration)
+1. **Employer posts job** → System creates escrow wallet for job
+2. **Employer funds escrow** → Pesapal order created with job budget
+3. **Pesapal IPN received** → System verifies via Transaction Status API:
+   - Validates order reference matches escrow funding record
+   - Validates paid amount >= expected escrow amount
+   - Checks idempotency (prevents double-crediting)
+4. **On verified payment** → Credits escrow wallet with amount
+
+#### Payment Release Flow
+When employer approves work and releases payment:
+1. **Atomic transaction** with row locking (FOR UPDATE)
+2. **Ledger-first**: All transaction records created before balance updates
+3. **Platform fee deducted** (PLATFORM_FEE_PERCENT, default 10%)
+4. **Seeker receives** remaining amount (90% of escrow)
+5. **Job marked as paid** with payment details
+
+#### M-Pesa Withdrawal Flow (Daraja B2C)
+1. **Seeker requests withdrawal** → Balance frozen immediately
+2. **Admin processes request** → M-Pesa B2C payment initiated
+3. **M-Pesa callback received**:
+   - Validates conversation ID matches request
+   - Checks idempotency (prevents double-processing)
+   - On success: deducts frozen balance, creates transaction
+   - On failure: unfreezes balance, notifies user
+
+#### Refund Flow
+- For cancelled/rejected jobs, escrow funds returned to employer wallet
+- Uses same atomic transfer mechanism with ledger records
+
+#### Withdrawal Limits
+- Minimum: KES 100 (configurable via MIN_WITHDRAWAL_AMOUNT)
+- Maximum: KES 150,000 (configurable via MAX_WITHDRAWAL_AMOUNT)
+- Escrow wallets blocked from direct withdrawals
+
+### Legacy Payment Flow (Direct Transfer)
+- Still available for backward compatibility
+- Transfers directly from employer wallet to seeker wallet
 
 ### Authentication Flow
 - Password hashing using Node.js crypto (scrypt)
@@ -94,7 +132,12 @@ All API routes defined in shared/routes.ts with:
 - **connect-pg-simple**: Session storage in PostgreSQL
 
 ### Payment Integration
-- **M-Pesa**: Wallet deposit/withdrawal simulates STK push via /api/wallet endpoints (phone number based)
+- **Pesapal**: Escrow funding via IPN callbacks, verified through Transaction Status API
+- **M-Pesa Daraja B2C**: Job seeker withdrawals with balance freezing and callback handling
+- **Environment Variables Required**:
+  - PESAPAL_CONSUMER_KEY, PESAPAL_CONSUMER_SECRET
+  - MPESA_CONSUMER_KEY, MPESA_CONSUMER_SECRET, MPESA_INITIATOR_NAME, MPESA_SECURITY_CREDENTIAL, MPESA_SHORTCODE
+  - APP_URL (for callback URLs)
 
 ### UI Framework Dependencies
 - **Radix UI**: Full suite of accessible primitives (dialog, dropdown, tabs, etc.)
