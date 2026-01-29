@@ -1,4 +1,4 @@
-import { pgTable, text, serial, integer, boolean, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, integer, boolean, timestamp, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import { relations } from "drizzle-orm";
@@ -15,7 +15,10 @@ export const users = pgTable("users", {
   mpesaNumber: text("mpesa_number"),
   isVerified: boolean("is_verified").default(false),
   createdAt: timestamp("created_at").defaultNow(),
-});
+}, (table) => ({
+  emailIdx: index("users_email_idx").on(table.email),
+  roleIdx: index("users_role_idx").on(table.role),
+}));
 
 export const passwordResetTokens = pgTable("password_reset_tokens", {
   id: serial("id").primaryKey(),
@@ -38,7 +41,12 @@ export const jobs = pgTable("jobs", {
   requirements: text("requirements"),
   deadline: timestamp("deadline"),
   createdAt: timestamp("created_at").defaultNow(),
-});
+}, (table) => ({
+  employerIdx: index("jobs_employer_idx").on(table.employerId),
+  statusIdx: index("jobs_status_idx").on(table.status),
+  categoryIdx: index("jobs_category_idx").on(table.category),
+  createdAtIdx: index("jobs_created_at_idx").on(table.createdAt),
+}));
 
 export const applications = pgTable("applications", {
   id: serial("id").primaryKey(),
@@ -48,7 +56,11 @@ export const applications = pgTable("applications", {
   coverLetter: text("cover_letter"),
   cvUrl: text("cv_url"),
   createdAt: timestamp("created_at").defaultNow(),
-});
+}, (table) => ({
+  jobIdx: index("applications_job_idx").on(table.jobId),
+  seekerIdx: index("applications_seeker_idx").on(table.seekerId),
+  statusIdx: index("applications_status_idx").on(table.status),
+}));
 
 export const wallets = pgTable("wallets", {
   id: serial("id").primaryKey(),
@@ -67,7 +79,11 @@ export const transactions = pgTable("transactions", {
   description: text("description"),
   status: text("status", { enum: ["pending", "completed", "failed"] }).default("pending"),
   createdAt: timestamp("created_at").defaultNow(),
-});
+}, (table) => ({
+  walletIdx: index("transactions_wallet_idx").on(table.walletId),
+  typeIdx: index("transactions_type_idx").on(table.type),
+  createdAtIdx: index("transactions_created_at_idx").on(table.createdAt),
+}));
 
 export const notifications = pgTable("notifications", {
   id: serial("id").primaryKey(),
@@ -77,7 +93,10 @@ export const notifications = pgTable("notifications", {
   type: text("type", { enum: ["info", "success", "warning", "error"] }).default("info"),
   isRead: boolean("is_read").default(false),
   createdAt: timestamp("created_at").defaultNow(),
-});
+}, (table) => ({
+  userIdx: index("notifications_user_idx").on(table.userId),
+  isReadIdx: index("notifications_is_read_idx").on(table.isRead),
+}));
 
 // === RELATIONS ===
 

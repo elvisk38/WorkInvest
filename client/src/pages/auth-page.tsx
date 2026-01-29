@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Loader2, ArrowLeft, CheckCircle, Shield } from "lucide-react";
 import { GlassCard } from "@/components/GlassCard";
+import { PasswordStrength } from "@/components/PasswordStrength";
 import { insertUserSchema } from "@shared/schema";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
@@ -23,8 +24,11 @@ const loginSchema = z.object({
 });
 
 const registerSchema = insertUserSchema.extend({
+  username: z.string().min(3, "Username must be at least 3 characters").max(30, "Username too long").regex(/^[a-zA-Z0-9_]+$/, "Username can only contain letters, numbers, and underscores"),
   password: z.string().min(6, "Password must be at least 6 characters"),
-  fullName: z.string().min(2, "Full name is required"),
+  fullName: z.string().min(2, "Full name is required").max(100, "Name too long"),
+  email: z.string().email("Invalid email address").optional().or(z.literal("")),
+  mpesaNumber: z.string().regex(/^(254|0)?[17]\d{8}$/, "Enter a valid Kenyan phone number").optional().or(z.literal("")),
 });
 
 const forgotPasswordSchema = z.object({
@@ -302,8 +306,9 @@ export default function AuthPage() {
                       <FormItem>
                         <FormLabel className="text-white">Password</FormLabel>
                         <FormControl>
-                          <Input type="password" {...field} placeholder="Min 6 characters" className="glass-input" data-testid="input-reg-password" />
+                          <Input type="password" {...field} placeholder="Create a strong password" className="glass-input" data-testid="input-reg-password" />
                         </FormControl>
+                        <PasswordStrength password={field.value || ""} />
                         <FormMessage />
                       </FormItem>
                     )}

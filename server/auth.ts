@@ -6,6 +6,31 @@ import { scrypt, randomBytes, timingSafeEqual } from "crypto";
 import { promisify } from "util";
 import { storage } from "./storage";
 import { User } from "@shared/schema";
+import rateLimit from "express-rate-limit";
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: { message: "Too many attempts. Please try again in 15 minutes." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const registerLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  message: { message: "Too many registration attempts. Please try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const passwordResetLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 3,
+  message: { message: "Too many password reset attempts. Please try again later." },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 const scryptAsync = promisify(scrypt);
 
@@ -59,15 +84,30 @@ export function setupAuth(app: Express) {
     done(null, user);
   });
 
-  app.post("/api/auth/register", async (req, res, next) => {
+  app.post("/api/auth/register", registerLimiter, async (req, res, next) => {
     try {
-      const existingUser = await storage.getUserByUsername(req.body.username);
+      const { username, password, email, fullName, role, mpesaNumber } = req.body;
+
+      if (!username || username.length < 3) {
+        return res.status(400).json({ message: "Username must be at least 3 characters" });
+      }
+      if (!password || password.length < 6) {
+        return res.status(400).json({ message: "Password must be at least 6 characters" });
+      }
+      if (!fullName || fullName.length < 2) {
+        return res.status(400).json({ message: "Full name is required" });
+      }
+      if (!role || !["seeker", "employer"].includes(role)) {
+        return res.status(400).json({ message: "Please select a valid role (Job Seeker or Employer)" });
+      }
+
+      const existingUser = await storage.getUserByUsername(username.trim().toLowerCase());
       if (existingUser) {
         return res.status(400).json({ message: "Username already exists" });
       }
 
-      if (req.body.email) {
-        const existingEmail = await storage.getUserByEmail(req.body.email);
+      if (email) {
+        const existingEmail = await storage.getUserByEmail(email.trim().toLowerCase());
         if (existingEmail) {
           return res.status(400).json({ message: "Email already registered" });
         }
@@ -88,8 +128,17 @@ export function setupAuth(app: Express) {
     }
   });
 
-  app.post("/api/auth/login", passport.authenticate("local"), (req, res) => {
-    res.status(200).json(req.user);
+  app.post("/api/auth/login", authLimiter, (req, res, next) => {
+    passport.authenticate("local", (err: any, user: any, info: any) => {
+      if (err) return next(err);
+      if (!user) {
+        return res.status(401).json({ message: "Invalid username or password" });
+      }
+      req.login(user, (loginErr) => {
+        if (loginErr) return next(loginErr);
+        res.status(200).json(user);
+      });
+    })(req, res, next);
   });
 
   app.post("/api/auth/logout", (req, res, next) => {
@@ -105,7 +154,7 @@ export function setupAuth(app: Express) {
   });
 
   // Forgot Password
-  app.post("/api/auth/forgot-password", async (req, res) => {
+  app.post("/api/auth/forgot-password", passwordResetLimiter, async (req, res) => {
     const { email } = req.body;
     
     const user = await storage.getUserByEmail(email);
@@ -127,7 +176,7 @@ export function setupAuth(app: Express) {
   });
 
   // Reset Password
-  app.post("/api/auth/reset-password", async (req, res) => {
+  app.post("/api/auth/reset-password", passwordResetLimiter, async (req, res) => {
     const { token, newPassword } = req.body;
 
     if (!newPassword || newPassword.length < 6) {
