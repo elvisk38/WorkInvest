@@ -7,6 +7,7 @@ import { promisify } from "util";
 import { storage } from "./storage";
 import { User } from "@shared/schema";
 import rateLimit from "express-rate-limit";
+import { sendPasswordResetEmail } from "./email";
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -199,9 +200,12 @@ export function setupAuth(app: Express) {
 
     await storage.createPasswordResetToken(user.id, token, expiresAt);
 
-    // In production, this would send an email with the reset link
-    // For demo purposes, log the token to console (not exposed to client)
-    console.log(`[DEMO] Password reset token for ${email}: ${token}`);
+    // Send password reset email via Resend
+    const emailResult = await sendPasswordResetEmail(email, token, user.fullName);
+    
+    if (!emailResult.success) {
+      console.error('Failed to send password reset email:', emailResult.error);
+    }
     
     res.json({ 
       message: "If an account exists with that email, you will receive a password reset link. For assistance, contact admin@workinvest.co.ke"
