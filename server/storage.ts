@@ -488,7 +488,7 @@ export class DatabaseStorage implements IStorage {
     return updated;
   }
 
-  // Atomic transfer operations
+  // Atomic transfer operations - uses SQL transaction for atomicity
   async atomicTransfer(
     fromWalletId: number, 
     toWalletId: number, 
@@ -498,119 +498,183 @@ export class DatabaseStorage implements IStorage {
     description: string,
     externalRef?: string
   ): Promise<{ success: boolean; message: string; transactionId?: number }> {
+    const client = await pool.connect();
+    
     try {
-      const fromWallet = await this.getWalletById(fromWalletId);
-      const toWallet = await this.getWalletById(toWalletId);
+      await client.query('BEGIN');
+      
+      // Lock wallets for update to prevent race conditions
+      const fromWalletResult = await client.query(
+        'SELECT * FROM wallets WHERE id = $1 FOR UPDATE',
+        [fromWalletId]
+      );
+      const toWalletResult = await client.query(
+        'SELECT * FROM wallets WHERE id = $1 FOR UPDATE',
+        [toWalletId]
+      );
+      
+      const fromWallet = fromWalletResult.rows[0];
+      const toWallet = toWalletResult.rows[0];
       
       if (!fromWallet || !toWallet) {
+        await client.query('ROLLBACK');
         return { success: false, message: 'One or both wallets not found' };
       }
       
-      if (fromWallet.balance < amount) {
+      if (parseInt(fromWallet.balance) < amount) {
+        await client.query('ROLLBACK');
         return { success: false, message: 'Insufficient balance in source wallet' };
       }
 
-      // Deduct from source wallet
-      await db.update(wallets)
-        .set({ balance: fromWallet.balance - amount })
-        .where(eq(wallets.id, fromWalletId));
+      // LEDGER FIRST: Create transaction records before balance updates
+      await client.query(
+        `INSERT INTO transactions (wallet_id, from_wallet_id, to_wallet_id, type, amount, reference, external_ref, description, status, created_at) 
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'completed', NOW())`,
+        [fromWalletId, fromWalletId, toWalletId, type, amount, reference, externalRef || null, `${description} (debit)`]
+      );
 
-      // Credit to destination wallet
-      await db.update(wallets)
-        .set({ balance: toWallet.balance + amount })
-        .where(eq(wallets.id, toWalletId));
+      const creditResult = await client.query(
+        `INSERT INTO transactions (wallet_id, from_wallet_id, to_wallet_id, type, amount, reference, external_ref, description, status, created_at) 
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'completed', NOW()) RETURNING id`,
+        [toWalletId, fromWalletId, toWalletId, type, amount, reference, externalRef || null, `${description} (credit)`]
+      );
 
-      // Create transaction record (debit)
-      await db.insert(transactions).values({
-        walletId: fromWalletId,
-        fromWalletId,
-        toWalletId,
-        type,
-        amount,
-        reference,
-        externalRef,
-        description: `${description} (debit)`,
-        status: 'completed'
-      });
+      // Then update balances
+      await client.query(
+        'UPDATE wallets SET balance = balance - $1 WHERE id = $2',
+        [amount, fromWalletId]
+      );
 
-      // Create transaction record (credit)
-      const [creditTx] = await db.insert(transactions).values({
-        walletId: toWalletId,
-        fromWalletId,
-        toWalletId,
-        type,
-        amount,
-        reference,
-        externalRef,
-        description: `${description} (credit)`,
-        status: 'completed'
-      }).returning();
+      await client.query(
+        'UPDATE wallets SET balance = balance + $1 WHERE id = $2',
+        [amount, toWalletId]
+      );
 
-      return { success: true, message: 'Transfer completed successfully', transactionId: creditTx.id };
+      await client.query('COMMIT');
+      
+      return { success: true, message: 'Transfer completed successfully', transactionId: creditResult.rows[0].id };
     } catch (error) {
+      await client.query('ROLLBACK');
       console.error('Atomic transfer error:', error);
       return { success: false, message: 'Transfer failed: ' + (error as Error).message };
+    } finally {
+      client.release();
     }
   }
 
   async releaseEscrowWithCommission(jobId: number, seekerId: number): Promise<{ success: boolean; message: string; seekerAmount?: number; platformFee?: number }> {
+    const client = await pool.connect();
+    
     try {
-      const escrowWallet = await this.getEscrowWallet(jobId);
+      await client.query('BEGIN');
+      
+      // Get wallets with locks
+      const escrowResult = await client.query(
+        `SELECT w.* FROM wallets w WHERE w.job_id = $1 AND w.wallet_type = 'escrow' FOR UPDATE`,
+        [jobId]
+      );
+      const escrowWallet = escrowResult.rows[0];
+      
       if (!escrowWallet) {
+        await client.query('ROLLBACK');
         return { success: false, message: 'Escrow wallet not found for this job' };
       }
 
-      if (escrowWallet.balance <= 0) {
+      const totalAmount = parseInt(escrowWallet.balance);
+      if (totalAmount <= 0) {
+        await client.query('ROLLBACK');
         return { success: false, message: 'No funds in escrow' };
       }
 
-      const seekerWallet = await this.getUserWallet(seekerId);
+      const seekerResult = await client.query(
+        `SELECT w.* FROM wallets w WHERE w.user_id = $1 AND w.wallet_type = 'user' FOR UPDATE`,
+        [seekerId]
+      );
+      const seekerWallet = seekerResult.rows[0];
+      
       if (!seekerWallet) {
+        await client.query('ROLLBACK');
         return { success: false, message: 'Seeker wallet not found' };
       }
 
-      const platformWallet = await this.getPlatformWallet();
+      const platformResult = await client.query(
+        `SELECT w.* FROM wallets w WHERE w.wallet_type = 'platform' FOR UPDATE`
+      );
+      const platformWallet = platformResult.rows[0];
+      
       if (!platformWallet) {
+        await client.query('ROLLBACK');
         return { success: false, message: 'Platform wallet not found' };
       }
 
       const feePercent = await this.getPlatformFeePercent();
-      const totalAmount = escrowWallet.balance;
       const platformFee = Math.floor(totalAmount * feePercent / 100);
       const seekerAmount = totalAmount - platformFee;
-
       const reference = `REL-${jobId}-${Date.now()}`;
 
-      // Transfer platform fee
+      // LEDGER FIRST: Record all transactions before balance changes
       if (platformFee > 0) {
-        await this.atomicTransfer(
-          escrowWallet.id,
-          platformWallet.id,
-          platformFee,
-          'platform_fee',
-          reference,
-          `Platform fee for job #${jobId}`
+        // Platform fee - debit from escrow
+        await client.query(
+          `INSERT INTO transactions (wallet_id, from_wallet_id, to_wallet_id, type, amount, reference, description, status, created_at)
+           VALUES ($1, $2, $3, 'platform_fee', $4, $5, $6, 'completed', NOW())`,
+          [escrowWallet.id, escrowWallet.id, platformWallet.id, platformFee, reference, `Platform fee for job #${jobId} (debit)`]
+        );
+        // Platform fee - credit to platform
+        await client.query(
+          `INSERT INTO transactions (wallet_id, from_wallet_id, to_wallet_id, type, amount, reference, description, status, created_at)
+           VALUES ($1, $2, $3, 'platform_fee', $4, $5, $6, 'completed', NOW())`,
+          [platformWallet.id, escrowWallet.id, platformWallet.id, platformFee, reference, `Platform fee for job #${jobId} (credit)`]
         );
       }
 
-      // Transfer remaining to seeker
-      await this.atomicTransfer(
-        escrowWallet.id,
-        seekerWallet.id,
-        seekerAmount,
-        'release_escrow',
-        reference,
-        `Payment release for job #${jobId}`
+      // Seeker payment - debit from escrow
+      await client.query(
+        `INSERT INTO transactions (wallet_id, from_wallet_id, to_wallet_id, type, amount, reference, description, status, created_at)
+         VALUES ($1, $2, $3, 'release_escrow', $4, $5, $6, 'completed', NOW())`,
+        [escrowWallet.id, escrowWallet.id, seekerWallet.id, seekerAmount, reference, `Payment release for job #${jobId} (debit)`]
+      );
+      // Seeker payment - credit to seeker
+      await client.query(
+        `INSERT INTO transactions (wallet_id, from_wallet_id, to_wallet_id, type, amount, reference, description, status, created_at)
+         VALUES ($1, $2, $3, 'release_escrow', $4, $5, $6, 'completed', NOW())`,
+        [seekerWallet.id, escrowWallet.id, seekerWallet.id, seekerAmount, reference, `Payment release for job #${jobId} (credit)`]
+      );
+
+      // Now update balances atomically
+      // Empty escrow
+      await client.query(
+        'UPDATE wallets SET balance = 0 WHERE id = $1',
+        [escrowWallet.id]
+      );
+      
+      // Credit platform fee
+      if (platformFee > 0) {
+        await client.query(
+          'UPDATE wallets SET balance = balance + $1 WHERE id = $2',
+          [platformFee, platformWallet.id]
+        );
+      }
+      
+      // Credit seeker
+      await client.query(
+        'UPDATE wallets SET balance = balance + $1 WHERE id = $2',
+        [seekerAmount, seekerWallet.id]
       );
 
       // Update escrow funding status
-      const funding = await this.getEscrowFunding(jobId);
-      if (funding) {
-        await this.updateEscrowFundingStatus(funding.id, 'released');
-      }
+      await client.query(
+        `UPDATE escrow_funding SET status = 'released', released_at = NOW() WHERE job_id = $1`,
+        [jobId]
+      );
 
       // Update job payment status
-      await this.updateJobPaymentStatus(jobId, true, totalAmount);
+      await client.query(
+        `UPDATE jobs SET is_paid = true, paid_amount = $1, paid_at = NOW(), status = 'paid' WHERE id = $2`,
+        [totalAmount, jobId]
+      );
+
+      await client.query('COMMIT');
 
       return { 
         success: true, 
@@ -619,8 +683,11 @@ export class DatabaseStorage implements IStorage {
         platformFee
       };
     } catch (error) {
+      await client.query('ROLLBACK');
       console.error('Release escrow error:', error);
       return { success: false, message: 'Failed to release escrow: ' + (error as Error).message };
+    } finally {
+      client.release();
     }
   }
 

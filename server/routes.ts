@@ -485,10 +485,23 @@ export async function registerRoutes(
         return res.json({ orderNotificationType: "IPNCHANGE", orderTrackingId: OrderTrackingId, orderMerchantReference: OrderMerchantReference, status: 200 });
       }
       
+      // Find escrow funding by order ID FIRST to validate the reference
+      const funding = await storage.getEscrowFundingByOrderId(OrderMerchantReference);
+      if (!funding) {
+        console.log("Escrow funding not found for order:", OrderMerchantReference);
+        return res.json({ orderNotificationType: "IPNCHANGE", orderTrackingId: OrderTrackingId, orderMerchantReference: OrderMerchantReference, status: 200 });
+      }
+      
+      // IDEMPOTENCY: Check if already funded to prevent double-crediting
+      if (funding.status === 'funded') {
+        console.log("Escrow already funded, ignoring duplicate IPN:", OrderMerchantReference);
+        return res.json({ orderNotificationType: "IPNCHANGE", orderTrackingId: OrderTrackingId, orderMerchantReference: OrderMerchantReference, status: 200 });
+      }
+      
       // Import pesapal service dynamically to avoid startup issues
       const { verifyTransaction } = await import("./services/pesapal");
       
-      // Verify transaction with Pesapal
+      // Verify transaction with Pesapal API
       const verification = await verifyTransaction(OrderTrackingId);
       
       if (!verification.verified) {
@@ -496,10 +509,31 @@ export async function registerRoutes(
         return res.json({ orderNotificationType: "IPNCHANGE", orderTrackingId: OrderTrackingId, orderMerchantReference: OrderMerchantReference, status: 200 });
       }
       
-      // Find escrow funding by order ID
-      const funding = await storage.getEscrowFundingByOrderId(OrderMerchantReference);
-      if (!funding) {
-        console.log("Escrow funding not found for order:", OrderMerchantReference);
+      // AMOUNT VALIDATION: Verify paid amount matches expected escrow amount
+      const paidAmount = Math.round((verification.amount || 0) * 100); // Convert to cents
+      const expectedAmount = funding.amount;
+      
+      if (paidAmount < expectedAmount) {
+        console.error(`Amount mismatch: Paid ${paidAmount}, Expected ${expectedAmount} for order ${OrderMerchantReference}`);
+        // Update funding status to reflect partial payment
+        await storage.updateEscrowFundingStatus(funding.id, 'failed', {
+          pesapalTrackingId: OrderTrackingId,
+          pesapalVerified: false
+        });
+        
+        await storage.createNotification({
+          userId: funding.employerId,
+          title: "Payment Mismatch",
+          message: `Your payment was less than expected. Please contact support.`,
+          type: "error"
+        });
+        
+        return res.json({ orderNotificationType: "IPNCHANGE", orderTrackingId: OrderTrackingId, orderMerchantReference: OrderMerchantReference, status: 200 });
+      }
+      
+      // MERCHANT REFERENCE VALIDATION: Double-check the order reference matches
+      if (verification.merchantReference && verification.merchantReference !== OrderMerchantReference) {
+        console.error(`Reference mismatch: IPN ${OrderMerchantReference}, Verified ${verification.merchantReference}`);
         return res.json({ orderNotificationType: "IPNCHANGE", orderTrackingId: OrderTrackingId, orderMerchantReference: OrderMerchantReference, status: 200 });
       }
       
@@ -758,19 +792,33 @@ export async function registerRoutes(
       
       console.log("M-Pesa B2C callback:", result);
       
-      // Find withdrawal by conversation ID
+      // Find withdrawal by conversation ID with status check
       const withdrawals = await storage.getPendingWithdrawals();
       const withdrawal = withdrawals.find(w => 
-        w.mpesaConversationId === result.conversationId || 
-        w.mpesaConversationId === result.originatorConversationId
+        (w.mpesaConversationId === result.conversationId || 
+         w.mpesaConversationId === result.originatorConversationId) &&
+        (w.status === 'pending' || w.status === 'processing')
       );
       
       if (!withdrawal) {
-        console.log("Withdrawal not found for conversation:", result.conversationId);
+        console.log("Withdrawal not found or already processed for conversation:", result.conversationId);
+        return res.json({ ResultCode: 0, ResultDesc: "Accepted" });
+      }
+      
+      // IDEMPOTENCY: Check if already completed/failed
+      if (withdrawal.status === 'completed' || withdrawal.status === 'failed') {
+        console.log("Withdrawal already processed, ignoring duplicate callback:", withdrawal.id);
         return res.json({ ResultCode: 0, ResultDesc: "Accepted" });
       }
       
       if (result.success) {
+        // AMOUNT VALIDATION: Verify the transacted amount matches expected
+        const transactedAmount = result.amount ? Math.round(result.amount * 100) : 0;
+        if (transactedAmount > 0 && transactedAmount !== withdrawal.amount) {
+          console.error(`M-Pesa amount mismatch: Transacted ${transactedAmount}, Expected ${withdrawal.amount}`);
+          // Still process as success but log the discrepancy
+        }
+        
         await storage.processWithdrawalSuccess(withdrawal.id, result.transactionId);
         
         // Notify user
