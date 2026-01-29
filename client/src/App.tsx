@@ -9,6 +9,7 @@ import { useAuth } from "@/hooks/use-auth";
 
 // Pages
 import AuthPage from "@/pages/auth-page";
+import AdminLoginPage from "@/pages/admin-login";
 import Dashboard from "@/pages/dashboard";
 import JobsPage from "@/pages/jobs-page";
 import JobDetailsPage from "@/pages/job-details-page";
@@ -34,6 +35,8 @@ function Router() {
       <main className={`flex-1 transition-all duration-300 ${user ? 'md:ml-64 p-6 md:p-8 pt-20 md:pt-8' : 'p-0'}`}>
         <Switch>
           <Route path="/" component={AuthPage} />
+          <Route path="/auth" component={AuthPage} />
+          <Route path="/admin-login" component={AdminLoginPage} />
           
           <Route path="/dashboard">
             <ProtectedRoute>

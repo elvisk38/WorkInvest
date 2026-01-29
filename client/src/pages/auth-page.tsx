@@ -11,10 +11,11 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { Loader2, ArrowLeft, CheckCircle } from "lucide-react";
+import { Loader2, ArrowLeft, CheckCircle, Shield } from "lucide-react";
 import { GlassCard } from "@/components/GlassCard";
 import { insertUserSchema } from "@shared/schema";
 import { useToast } from "@/hooks/use-toast";
+import { Link } from "wouter";
 
 const loginSchema = z.object({
   username: z.string().min(1, "Username is required"),
@@ -204,6 +205,13 @@ export default function AuthPage() {
                   >
                     {loginMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : "Sign In"}
                   </Button>
+
+                  <div className="mt-4 pt-4 border-t border-white/10 text-center">
+                    <Link href="/admin-login" className="inline-flex items-center gap-2 text-white/50 hover:text-white/70 text-sm transition-colors" data-testid="link-admin-login">
+                      <Shield className="w-4 h-4" />
+                      Administrator Login
+                    </Link>
+                  </div>
 
                 </form>
               </Form>
