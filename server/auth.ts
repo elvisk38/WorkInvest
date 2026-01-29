@@ -88,17 +88,49 @@ export function setupAuth(app: Express) {
     try {
       const { username, password, email, fullName, role, mpesaNumber } = req.body;
 
+      // Username validation - letters, numbers, underscores only
       if (!username || username.length < 3) {
         return res.status(400).json({ message: "Username must be at least 3 characters" });
       }
+      if (username.length > 30) {
+        return res.status(400).json({ message: "Username must be 30 characters or less" });
+      }
+      if (!/^[a-zA-Z0-9_]+$/.test(username)) {
+        return res.status(400).json({ message: "Username can only contain letters, numbers, and underscores" });
+      }
+
+      // Password validation
       if (!password || password.length < 6) {
         return res.status(400).json({ message: "Password must be at least 6 characters" });
       }
+
+      // Full name validation
       if (!fullName || fullName.length < 2) {
         return res.status(400).json({ message: "Full name is required" });
       }
+      if (fullName.length > 100) {
+        return res.status(400).json({ message: "Full name must be 100 characters or less" });
+      }
+
+      // Role validation
       if (!role || !["seeker", "employer"].includes(role)) {
         return res.status(400).json({ message: "Please select a valid role (Job Seeker or Employer)" });
+      }
+
+      // Email validation (if provided)
+      if (email && email.trim() !== '') {
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!emailRegex.test(email)) {
+          return res.status(400).json({ message: "Please enter a valid email address" });
+        }
+      }
+
+      // Kenyan phone number validation (if provided)
+      if (mpesaNumber && mpesaNumber.trim() !== '') {
+        const phoneRegex = /^(254|0)?[17]\d{8}$/;
+        if (!phoneRegex.test(mpesaNumber.replace(/\s/g, ''))) {
+          return res.status(400).json({ message: "Please enter a valid Kenyan phone number (e.g., 0712345678 or 254712345678)" });
+        }
       }
 
       const existingUser = await storage.getUserByUsername(username.trim().toLowerCase());
@@ -167,11 +199,12 @@ export function setupAuth(app: Express) {
 
     await storage.createPasswordResetToken(user.id, token, expiresAt);
 
-    // In production, send email with reset link
-    // For now, return the token directly
+    // In production, this would send an email with the reset link
+    // For demo purposes, log the token to console (not exposed to client)
+    console.log(`[DEMO] Password reset token for ${email}: ${token}`);
+    
     res.json({ 
-      message: "Password reset link generated. If you don't receive an email, please contact admin@workinvest.co.ke for assistance.",
-      token // Remove in production - only for demo
+      message: "If an account exists with that email, you will receive a password reset link. For assistance, contact admin@workinvest.co.ke"
     });
   });
 

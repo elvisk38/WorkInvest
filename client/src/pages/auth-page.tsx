@@ -90,12 +90,11 @@ export default function AuthPage() {
       return res.json();
     },
     onSuccess: (data) => {
-      toast({ title: "Reset link generated", description: "Check your email for the reset link. Need help? Contact admin@workinvest.co.ke" });
-      if (data.token) {
-        setResetToken(data.token);
-        resetPasswordForm.setValue("token", data.token);
-        setShowResetForm(true);
-      }
+      toast({ 
+        title: "Password reset requested", 
+        description: data.message || "Check your email for the reset link. Need help? Contact admin@workinvest.co.ke" 
+      });
+      setShowResetForm(true);
     },
     onError: (error: Error) => {
       toast({ title: "Error", description: error.message, variant: "destructive" });

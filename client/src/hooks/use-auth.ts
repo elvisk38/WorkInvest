@@ -43,8 +43,8 @@ export function useAuth() {
       if (!res.ok) throw new Error("Registration failed");
       return api.auth.register.responses[201].parse(await res.json());
     },
-    onSuccess: () => {
-      // Typically auto-login or redirect to login
+    onSuccess: (user) => {
+      queryClient.setQueryData([api.auth.me.path], user);
     },
   });
 
