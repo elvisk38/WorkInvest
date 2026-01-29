@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, buildUrl, type CreateApplicationRequest, type UpdateApplicationStatusRequest } from "@shared/routes";
+import { api, buildUrl, type UpdateApplicationStatusRequest } from "@shared/routes";
+import type { ApplicationFormData } from "@/components/JobApplicationForm";
 
 export function useApplicationsByJob(jobId: number) {
   return useQuery({
@@ -14,20 +15,34 @@ export function useApplicationsByJob(jobId: number) {
   });
 }
 
+export function useMyApplications() {
+  return useQuery({
+    queryKey: [api.applications.myApplications.path],
+    queryFn: async () => {
+      const res = await fetch(api.applications.myApplications.path);
+      if (!res.ok) throw new Error("Failed to fetch applications");
+      return res.json();
+    },
+  });
+}
+
 export function useCreateApplication() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: CreateApplicationRequest) => {
+    mutationFn: async (data: ApplicationFormData) => {
       const res = await fetch(api.applications.create.path, {
         method: api.applications.create.method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
       });
-      if (!res.ok) throw new Error("Failed to submit application");
-      return api.applications.create.responses[201].parse(await res.json());
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.message || "Failed to submit application");
+      }
+      return res.json();
     },
     onSuccess: () => {
-      // Invalidate relevant queries if needed
+      queryClient.invalidateQueries({ queryKey: [api.applications.myApplications.path] });
     },
   });
 }

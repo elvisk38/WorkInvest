@@ -64,21 +64,41 @@ export async function registerRoutes(
     }
     try {
       const input = api.applications.create.input.parse(req.body);
+      
+      // Validate job exists and is open
+      const job = await storage.getJob(input.jobId);
+      if (!job) {
+        return res.status(404).json({ message: "Job not found" });
+      }
+      if (job.status !== 'open') {
+        return res.status(400).json({ message: "This job is no longer accepting applications" });
+      }
+      
+      // Check for duplicate application
+      const existingApplications = await storage.getApplicationsBySeeker(req.user.id);
+      const alreadyApplied = existingApplications.some(app => app.jobId === input.jobId);
+      if (alreadyApplied) {
+        return res.status(400).json({ message: "You have already applied to this job" });
+      }
+      
+      // Validate CV requirement based on job type
+      if (job.jobType !== 'casual' && !input.cvUrl) {
+        return res.status(400).json({ message: "CV/Resume is required for professional and contract jobs" });
+      }
+      
       const application = await storage.createApplication({ ...input, seekerId: req.user.id });
       
       // Notify employer
-      const job = await storage.getJob(input.jobId);
-      if (job) {
-        await storage.createNotification({
-          userId: job.employerId,
-          title: "New Application",
-          message: `${req.user.fullName} applied for "${job.title}"`,
-          type: "info"
-        });
-      }
+      await storage.createNotification({
+        userId: job.employerId,
+        title: "New Application",
+        message: `${req.user.fullName} applied for "${job.title}"`,
+        type: "info"
+      });
       
       res.status(201).json(application);
     } catch (e) {
+      console.error("Application error:", e);
       res.status(400).json({ message: "Failed to submit application" });
     }
   });
@@ -120,6 +140,168 @@ export async function registerRoutes(
     }
 
     res.json(updated);
+  });
+
+  // === JOB WORKFLOW ROUTES ===
+
+  // Employer assigns job to an approved applicant
+  app.post("/api/jobs/:id/assign", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'employer') {
+      return res.status(401).json({ message: "Only employers can assign jobs" });
+    }
+
+    const jobId = parseInt(req.params.id);
+    const { applicationId } = req.body;
+
+    const job = await storage.getJob(jobId);
+    if (!job) return res.status(404).json({ message: "Job not found" });
+    if (job.employerId !== req.user.id) {
+      return res.status(403).json({ message: "Not authorized to assign this job" });
+    }
+    if (job.status !== 'open') {
+      return res.status(400).json({ message: "Job is not open for assignment" });
+    }
+
+    const application = await storage.getApplication(applicationId);
+    if (!application || application.jobId !== jobId) {
+      return res.status(404).json({ message: "Application not found" });
+    }
+
+    // Approve the selected application
+    await storage.updateApplicationStatus(applicationId, 'approved');
+
+    // Assign job to the seeker
+    const updatedJob = await storage.assignJobToSeeker(jobId, application.seekerId);
+
+    // Notify the seeker
+    const seeker = await storage.getUser(application.seekerId);
+    await storage.createNotification({
+      userId: application.seekerId,
+      title: "Job Assigned!",
+      message: `You have been assigned to "${job.title}". Please start working and submit when complete.`,
+      type: "success"
+    });
+
+    res.json(updatedJob);
+  });
+
+  // Seeker submits completed work
+  app.post("/api/jobs/:id/submit", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'seeker') {
+      return res.status(401).json({ message: "Only job seekers can submit work" });
+    }
+
+    const jobId = parseInt(req.params.id);
+    const { submissionNotes } = req.body;
+
+    const job = await storage.getJob(jobId);
+    if (!job) return res.status(404).json({ message: "Job not found" });
+    if (job.assignedSeekerId !== req.user.id) {
+      return res.status(403).json({ message: "You are not assigned to this job" });
+    }
+    if (job.status !== 'assigned') {
+      return res.status(400).json({ message: "Job is not in assigned status" });
+    }
+
+    const updatedJob = await storage.updateJobStatus(jobId, 'submitted');
+
+    // Notify the employer
+    await storage.createNotification({
+      userId: job.employerId,
+      title: "Work Submitted",
+      message: `Work has been submitted for "${job.title}". Please review and approve.`,
+      type: "info"
+    });
+
+    res.json(updatedJob);
+  });
+
+  // Employer approves or rejects submitted work
+  app.post("/api/jobs/:id/review", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'employer') {
+      return res.status(401).json({ message: "Only employers can review work" });
+    }
+
+    const jobId = parseInt(req.params.id);
+    const { approved, feedback } = req.body;
+
+    const job = await storage.getJob(jobId);
+    if (!job) return res.status(404).json({ message: "Job not found" });
+    if (job.employerId !== req.user.id) {
+      return res.status(403).json({ message: "Not authorized to review this job" });
+    }
+    if (job.status !== 'submitted') {
+      return res.status(400).json({ message: "Job has not been submitted yet" });
+    }
+
+    const newStatus = approved ? 'approved' : 'rejected';
+    const updatedJob = await storage.updateJobStatus(jobId, newStatus);
+
+    // Notify the seeker
+    if (job.assignedSeekerId) {
+      await storage.createNotification({
+        userId: job.assignedSeekerId,
+        title: approved ? "Work Approved!" : "Work Needs Revision",
+        message: approved 
+          ? `Your work on "${job.title}" has been approved. Payment will be processed shortly.`
+          : `Your work on "${job.title}" needs revision. ${feedback || 'Please check with the employer.'}`,
+        type: approved ? "success" : "warning"
+      });
+    }
+
+    res.json(updatedJob);
+  });
+
+  // Employer pays the seeker for completed work
+  app.post("/api/jobs/:id/pay", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'employer') {
+      return res.status(401).json({ message: "Only employers can process payments" });
+    }
+
+    const jobId = parseInt(req.params.id);
+    // SECURITY: Ignore client-supplied amount - always use job.budget from database
+
+    const job = await storage.getJob(jobId);
+    if (!job) return res.status(404).json({ message: "Job not found" });
+    if (job.employerId !== req.user.id) {
+      return res.status(403).json({ message: "Not authorized to pay for this job" });
+    }
+    if (job.status !== 'approved') {
+      return res.status(400).json({ message: "Work must be approved before payment" });
+    }
+    if (job.isPaid) {
+      return res.status(400).json({ message: "This job has already been paid" });
+    }
+    if (!job.assignedSeekerId) {
+      return res.status(400).json({ message: "No seeker assigned to this job" });
+    }
+
+    // SECURITY: Always use job budget from database, never client input
+    const paymentAmount = job.budget;
+
+    const result = await storage.processJobPayment(
+      req.user.id,
+      job.assignedSeekerId,
+      jobId,
+      paymentAmount
+    );
+
+    if (!result.success) {
+      return res.status(400).json({ message: result.message });
+    }
+
+    // Mark job as completed
+    await storage.updateJobStatus(jobId, 'completed');
+
+    // Notify the seeker
+    await storage.createNotification({
+      userId: job.assignedSeekerId,
+      title: "Payment Received!",
+      message: `You received KES ${(paymentAmount / 100).toLocaleString()} for completing "${job.title}".`,
+      type: "success"
+    });
+
+    res.json({ message: "Payment processed successfully", jobId });
   });
 
   // === WALLET ROUTES ===

@@ -32,20 +32,26 @@ export const passwordResetTokens = pgTable("password_reset_tokens", {
 export const jobs = pgTable("jobs", {
   id: serial("id").primaryKey(),
   employerId: integer("employer_id").notNull(),
+  assignedSeekerId: integer("assigned_seeker_id"),
   title: text("title").notNull(),
   description: text("description").notNull(),
   category: text("category").notNull(),
+  jobType: text("job_type", { enum: ["casual", "professional", "contract"] }).default("casual"),
   budget: integer("budget").notNull(),
-  status: text("status", { enum: ["open", "assigned", "submitted", "approved", "rejected", "completed"] }).default("open"),
+  status: text("status", { enum: ["open", "assigned", "submitted", "approved", "rejected", "completed", "paid"] }).default("open"),
   location: text("location").default("Remote"),
   requirements: text("requirements"),
   deadline: timestamp("deadline"),
+  isPaid: boolean("is_paid").default(false),
+  paidAt: timestamp("paid_at"),
+  paidAmount: integer("paid_amount"),
   createdAt: timestamp("created_at").defaultNow(),
 }, (table) => ({
   employerIdx: index("jobs_employer_idx").on(table.employerId),
   statusIdx: index("jobs_status_idx").on(table.status),
   categoryIdx: index("jobs_category_idx").on(table.category),
   createdAtIdx: index("jobs_created_at_idx").on(table.createdAt),
+  assignedSeekerIdx: index("jobs_assigned_seeker_idx").on(table.assignedSeekerId),
 }));
 
 export const applications = pgTable("applications", {
@@ -55,11 +61,18 @@ export const applications = pgTable("applications", {
   status: text("status", { enum: ["pending", "approved", "rejected"] }).default("pending"),
   coverLetter: text("cover_letter"),
   cvUrl: text("cv_url"),
+  phoneNumber: text("phone_number"),
+  experience: text("experience"),
+  skills: text("skills"),
+  availability: text("availability"),
+  expectedRate: integer("expected_rate"),
+  portfolioUrl: text("portfolio_url"),
   createdAt: timestamp("created_at").defaultNow(),
 }, (table) => ({
   jobIdx: index("applications_job_idx").on(table.jobId),
   seekerIdx: index("applications_seeker_idx").on(table.seekerId),
   statusIdx: index("applications_status_idx").on(table.status),
+  uniqueApplication: index("applications_unique_seeker_job_idx").on(table.seekerId, table.jobId),
 }));
 
 export const wallets = pgTable("wallets", {
@@ -192,3 +205,9 @@ export type UpdateApplicationStatusRequest = { status: Application["status"] };
 
 export type DepositRequest = { amount: number; phoneNumber: string };
 export type WithdrawRequest = { amount: number; phoneNumber: string };
+
+// Payment Types
+export type PaySeekerRequest = { jobId: number; amount: number };
+export type AssignJobRequest = { applicationId: number };
+export type SubmitWorkRequest = { jobId: number; submissionNotes?: string };
+export type ApproveWorkRequest = { jobId: number; approved: boolean; feedback?: string };

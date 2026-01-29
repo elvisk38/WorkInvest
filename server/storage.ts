@@ -55,6 +55,11 @@ export interface IStorage {
   deleteJob(id: number): Promise<void>;
   updateUserProfile(userId: number, data: { fullName?: string; email?: string; mpesaNumber?: string }): Promise<User>;
 
+  // Job assignment and payment methods
+  assignJobToSeeker(jobId: number, seekerId: number): Promise<Job>;
+  updateJobPaymentStatus(jobId: number, isPaid: boolean, paidAmount: number): Promise<Job>;
+  processJobPayment(employerId: number, seekerId: number, jobId: number, amount: number): Promise<{ success: boolean; message: string }>;
+
   sessionStore: session.Store;
 }
 
@@ -286,6 +291,77 @@ export class DatabaseStorage implements IStorage {
       .where(eq(users.id, userId))
       .returning();
     return updated;
+  }
+
+  async assignJobToSeeker(jobId: number, seekerId: number): Promise<Job> {
+    const [updatedJob] = await db.update(jobs)
+      .set({ 
+        assignedSeekerId: seekerId, 
+        status: 'assigned' 
+      })
+      .where(eq(jobs.id, jobId))
+      .returning();
+    return updatedJob;
+  }
+
+  async updateJobPaymentStatus(jobId: number, isPaid: boolean, paidAmount: number): Promise<Job> {
+    const [updatedJob] = await db.update(jobs)
+      .set({ 
+        isPaid, 
+        paidAmount, 
+        paidAt: new Date(),
+        status: 'paid'
+      })
+      .where(eq(jobs.id, jobId))
+      .returning();
+    return updatedJob;
+  }
+
+  async processJobPayment(employerId: number, seekerId: number, jobId: number, amount: number): Promise<{ success: boolean; message: string }> {
+    // Get employer wallet
+    const employerWallet = await this.getWallet(employerId);
+    if (!employerWallet) {
+      return { success: false, message: "Employer wallet not found" };
+    }
+
+    // Check employer has sufficient funds
+    if (employerWallet.balance < amount) {
+      return { success: false, message: "Insufficient funds in employer wallet" };
+    }
+
+    // Get or create seeker wallet
+    let seekerWallet = await this.getWallet(seekerId);
+    if (!seekerWallet) {
+      seekerWallet = await this.createWallet(seekerId);
+    }
+
+    // Deduct from employer (payment_out)
+    await this.updateWalletBalance(employerId, -amount);
+    const paymentRef = `PAY-${Math.random().toString(36).substring(2, 10).toUpperCase()}`;
+    await this.createTransaction({
+      walletId: employerWallet.id,
+      type: 'payment_out',
+      amount: amount,
+      reference: paymentRef,
+      description: `Payment for job #${jobId}`,
+      status: 'completed'
+    });
+
+    // Credit to seeker (payment_in)
+    await this.updateWalletBalance(seekerId, amount);
+    await this.createTransaction({
+      walletId: seekerWallet.id,
+      type: 'payment_in',
+      amount: amount,
+      reference: paymentRef,
+      description: `Payment received for job #${jobId}`,
+      status: 'completed'
+    });
+
+    // Update job payment status
+    await this.updateJobPaymentStatus(jobId, true, amount);
+
+    return { success: true, message: "Payment processed successfully" };
   }
 }
 

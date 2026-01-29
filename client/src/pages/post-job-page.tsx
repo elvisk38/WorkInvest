@@ -15,6 +15,7 @@ import { Loader2 } from "lucide-react";
 // Extend schema to handle budget as normal number input, then convert to cents
 const formSchema = insertJobSchema.extend({
   budget: z.coerce.number().min(1, "Budget is required"),
+  jobType: z.enum(["casual", "professional", "contract"]).default("casual"),
 });
 
 export default function PostJobPage() {
@@ -27,6 +28,7 @@ export default function PostJobPage() {
       title: "",
       description: "",
       category: "digital",
+      jobType: "casual",
       location: "Remote",
       budget: 0,
     },
@@ -78,7 +80,7 @@ export default function PostJobPage() {
                     <FormLabel className="text-white">Category</FormLabel>
                     <Select onValueChange={field.onChange} defaultValue={field.value}>
                       <FormControl>
-                        <SelectTrigger className="glass-input">
+                        <SelectTrigger className="glass-input" data-testid="select-category">
                           <SelectValue placeholder="Select category" />
                         </SelectTrigger>
                       </FormControl>
@@ -96,18 +98,44 @@ export default function PostJobPage() {
 
               <FormField
                 control={form.control}
-                name="budget"
+                name="jobType"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel className="text-white">Budget (KES)</FormLabel>
-                    <FormControl>
-                      <Input type="number" {...field} className="glass-input" placeholder="5000" />
-                    </FormControl>
+                    <FormLabel className="text-white">Job Type</FormLabel>
+                    <Select onValueChange={field.onChange} defaultValue={field.value}>
+                      <FormControl>
+                        <SelectTrigger className="glass-input" data-testid="select-job-type">
+                          <SelectValue placeholder="Select job type" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent className="bg-gray-900 border-white/10 text-white">
+                        <SelectItem value="casual">Casual (CV Optional)</SelectItem>
+                        <SelectItem value="professional">Professional (CV Required)</SelectItem>
+                        <SelectItem value="contract">Contract (CV Required)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-white/40 mt-1">
+                      {field.value === 'casual' ? 'Applicants won\'t need a CV' : 'Applicants must provide a CV'}
+                    </p>
                     <FormMessage />
                   </FormItem>
                 )}
               />
             </div>
+
+            <FormField
+              control={form.control}
+              name="budget"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel className="text-white">Budget (KES)</FormLabel>
+                  <FormControl>
+                    <Input type="number" {...field} className="glass-input" placeholder="5000" data-testid="input-budget" />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
 
             <FormField
               control={form.control}

@@ -34,11 +34,32 @@ Preferred communication style: Simple, everyday language.
 
 ### Key Data Models
 - **Users**: Supports roles (seeker, employer, admin) with M-Pesa phone integration
-- **Jobs**: Posted by employers with categories, budgets, status workflow (open → assigned → submitted → approved/rejected → completed)
-- **Applications**: Job seekers apply with cover letters, status tracking (pending → approved/rejected)
+- **Jobs**: Posted by employers with categories, job types (casual/professional/contract), budgets, status workflow (open → assigned → submitted → approved/rejected → completed → paid)
+  - `assignedSeekerId`: Tracks which seeker is assigned to the job
+  - `jobType`: casual (CV optional), professional/contract (CV required)
+  - `isPaid`, `paidAt`, `paidAmount`: Payment tracking fields
+- **Applications**: Modern application form with comprehensive fields:
+  - coverLetter, phoneNumber, experience, skills, availability, expectedRate, portfolioUrl, cvUrl
+  - CV is optional for casual jobs but mandatory for professional/contract jobs
 - **Wallets**: Each user has a wallet for tracking earnings/payments
-- **Transactions**: Deposit/withdrawal records linked to wallets
+- **Transactions**: Deposit/withdrawal/payment records with types (deposit, withdrawal, payment_in, payment_out)
 - **Notifications**: In-app notification system
+
+### Job Workflow
+1. **Employer posts job** → Status: `open`
+2. **Seekers apply** → Application status: `pending`
+3. **Employer assigns job** → Job status: `assigned`, Application status: `approved`
+4. **Seeker submits work** → Job status: `submitted`
+5. **Employer reviews** → Job status: `approved` or `rejected`
+6. **Employer pays** → Money transfers from employer wallet to seeker wallet, Job status: `paid`/`completed`
+
+### Payment Flow (Employer → Seeker)
+- When employer approves work and processes payment:
+  1. System checks employer has sufficient wallet balance
+  2. Deducts amount from employer wallet (payment_out transaction)
+  3. Credits amount to seeker wallet (payment_in transaction)
+  4. Updates job with payment details (isPaid, paidAt, paidAmount)
+  5. Sends notification to seeker about payment received
 
 ### Authentication Flow
 - Password hashing using Node.js crypto (scrypt)
