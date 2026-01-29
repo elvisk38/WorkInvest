@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { GlassCard } from "@/components/GlassCard";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
+import { SEO } from "@/components/SEO";
 import { Link } from "wouter";
 import { Briefcase, ArrowRight, UserCheck, TrendingUp, Clock, Users, Loader2, FileText } from "lucide-react";
 import { api } from "@shared/routes";
@@ -48,11 +49,18 @@ function SeekerDashboard() {
   });
   
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-display font-bold text-white">Welcome back!</h1>
-        <p className="text-white/60">Here are the latest opportunities for you</p>
-      </div>
+    <>
+      <SEO 
+        title="Dashboard | WorkInvest Kenya"
+        description="Manage your job applications, track earnings, and find new opportunities. Your personalised WorkInvest dashboard for career success in Kenya."
+        keywords="job dashboard, career management, Kenya employment, job seeker dashboard, WorkInvest"
+        url="/dashboard"
+      />
+      <div className="space-y-8">
+        <div>
+          <h1 className="text-3xl font-display font-bold text-white">Welcome back!</h1>
+          <p className="text-white/60">Here are the latest opportunities for you</p>
+        </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <GlassCard className="p-6 bg-gradient-to-br from-purple-500/20 to-transparent">
@@ -142,7 +150,8 @@ function SeekerDashboard() {
           </div>
         )}
       </div>
-    </div>
+      </div>
+    </>
   );
 }
 
@@ -166,12 +175,19 @@ function EmployerDashboard() {
   });
 
   return (
-    <div className="space-y-8">
-      <div className="flex justify-between items-end">
-        <div>
-          <h1 className="text-3xl font-display font-bold text-white">Employer Dashboard</h1>
-          <p className="text-white/60">Manage your job postings and applicants</p>
-        </div>
+    <>
+      <SEO 
+        title="Employer Dashboard | WorkInvest Kenya"
+        description="Manage your job postings, review applications, and hire skilled professionals. Your employer dashboard for finding talent in Kenya."
+        keywords="employer dashboard, hire professionals Kenya, post jobs, manage applicants, WorkInvest employer"
+        url="/dashboard"
+      />
+      <div className="space-y-8">
+        <div className="flex justify-between items-end">
+          <div>
+            <h1 className="text-3xl font-display font-bold text-white">Employer Dashboard</h1>
+            <p className="text-white/60">Manage your job postings and applicants</p>
+          </div>
         <Link href="/post-job">
           <Button className="glass-button" data-testid="button-post-job">Post New Job</Button>
         </Link>
@@ -236,6 +252,7 @@ function EmployerDashboard() {
           </div>
         )}
       </GlassCard>
-    </div>
+      </div>
+    </>
   );
 }

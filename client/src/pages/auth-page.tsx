@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Loader2, ArrowLeft, CheckCircle, Shield } from "lucide-react";
 import { GlassCard } from "@/components/GlassCard";
 import { PasswordStrength } from "@/components/PasswordStrength";
+import { SEO } from "@/components/SEO";
 import { insertUserSchema } from "@shared/schema";
 import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
@@ -144,14 +145,21 @@ export default function AuthPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
-      <div className="w-full max-w-md space-y-8">
-        <div className="text-center space-y-2">
-          <h1 className="text-5xl font-display font-bold bg-clip-text text-transparent bg-gradient-to-r from-teal-400 to-purple-500 tracking-tight">
-            WorkInvest
-          </h1>
-          <p className="text-white/60">Your Gateway to Digital Opportunities</p>
-        </div>
+    <>
+      <SEO 
+        title="WorkInvest | Find Jobs & Hire Talent in Kenya"
+        description="Connect with top employers and skilled professionals across Kenya. Browse thousands of jobs or post openings today. Your career journey starts here with WorkInvest."
+        keywords="jobs Kenya, hire professionals, career, employment, gig economy, M-Pesa payments, Nairobi jobs"
+        url="/"
+      />
+      <div className="min-h-screen flex items-center justify-center p-4">
+        <div className="w-full max-w-md space-y-8">
+          <div className="text-center space-y-2">
+            <h1 className="text-5xl font-display font-bold bg-clip-text text-transparent bg-gradient-to-r from-teal-400 to-purple-500 tracking-tight">
+              WorkInvest
+            </h1>
+            <p className="text-white/60">Your Gateway to Digital Opportunities</p>
+          </div>
 
         <GlassCard className="p-8 backdrop-blur-xl bg-black/40 border-white/10">
           <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="w-full">
@@ -412,6 +420,7 @@ export default function AuthPage() {
           )}
         </DialogContent>
       </Dialog>
-    </div>
+      </div>
+    </>
   );
 }

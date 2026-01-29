@@ -4,6 +4,7 @@ import { GlassCard } from "@/components/GlassCard";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/StatusBadge";
+import { SEO } from "@/components/SEO";
 import { Loader2, Search, Filter, Briefcase } from "lucide-react";
 import { Link } from "wouter";
 
@@ -14,13 +15,20 @@ export default function JobsPage() {
   const { data: jobs, isLoading } = useJobs({ search, category });
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-display font-bold text-white">Available Jobs</h1>
-          <p className="text-white/60">Find your next digital opportunity</p>
+    <>
+      <SEO 
+        title="Browse Jobs in Kenya | WorkInvest Careers Portal"
+        description="Explore the latest job opportunities across Nairobi, Mombasa, Kisumu and all of Kenya. Data entry, content writing, field work and more. Apply today on WorkInvest."
+        keywords="jobs Kenya, Nairobi jobs, Mombasa jobs, Kisumu jobs, data entry, content writing, field work, career opportunities"
+        url="/jobs"
+      />
+      <div className="space-y-8">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-display font-bold text-white">Available Jobs</h1>
+            <p className="text-white/60">Find your next digital opportunity</p>
+          </div>
         </div>
-      </div>
 
       {/* Filters */}
       <GlassCard className="p-4 flex flex-col md:flex-row gap-4">
@@ -88,6 +96,7 @@ export default function JobsPage() {
           ))
         )}
       </div>
-    </div>
+      </div>
+    </>
   );
 }

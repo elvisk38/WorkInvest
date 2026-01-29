@@ -3,6 +3,7 @@ import { GlassCard } from "@/components/GlassCard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { SEO } from "@/components/SEO";
 import { Loader2, ArrowUpRight, ArrowDownLeft, Wallet as WalletIcon } from "lucide-react";
 import { useState } from "react";
 import { format } from "date-fns";
@@ -44,10 +45,17 @@ export default function WalletPage() {
   if (!wallet) return null;
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-display font-bold text-white">My Wallet</h1>
-        <p className="text-white/60">
+    <>
+      <SEO 
+        title="My Wallet | WorkInvest Kenya Payments"
+        description="Manage your WorkInvest wallet. Deposit funds, withdraw to M-Pesa, and track your earnings securely. Fast and reliable payments in Kenya."
+        keywords="wallet, M-Pesa, payments Kenya, withdraw earnings, deposit funds, WorkInvest payments"
+        url="/wallet"
+      />
+      <div className="space-y-8">
+        <div>
+          <h1 className="text-3xl font-display font-bold text-white">My Wallet</h1>
+          <p className="text-white/60">
           {isSeeker ? "View your earnings and withdraw funds" : "Manage your payments and deposits"}
         </p>
       </div>
@@ -166,6 +174,7 @@ export default function WalletPage() {
           )}
         </div>
       </GlassCard>
-    </div>
+      </div>
+    </>
   );
 }

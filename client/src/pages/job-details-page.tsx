@@ -7,6 +7,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { JobApplicationForm, type ApplicationFormData } from "@/components/JobApplicationForm";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { SEO } from "@/components/SEO";
 import { Loader2, ArrowLeft, MapPin, DollarSign, Calendar, Briefcase, CheckCircle, Clock, Send, CreditCard, XCircle, User } from "lucide-react";
 import { useState } from "react";
 import { format } from "date-fns";
@@ -135,27 +136,43 @@ export default function JobDetailsPage() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      <Button 
-        variant="ghost" 
-        className="text-white/60 hover:text-white pl-0" 
-        onClick={() => setLocation("/jobs")}
-        data-testid="button-back-to-jobs"
-      >
-        <ArrowLeft className="w-4 h-4 mr-2" />
-        Back to Jobs
-      </Button>
+    <>
+      <SEO 
+        title={`${job.title} | Apply on WorkInvest Kenya`}
+        description={`${job.description?.substring(0, 150) || 'Job opportunity'} - Apply now on WorkInvest. Location: ${job.location || 'Kenya'}. Budget: KES ${(job.budget / 100).toLocaleString()}.`}
+        keywords={`${job.title}, ${job.category}, Kenya jobs, ${job.location || 'Kenya'} jobs, apply now`}
+        url={`/jobs/${job.id}`}
+        jobPosting={{
+          title: job.title,
+          description: job.description || '',
+          datePosted: job.createdAt ? new Date(job.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+          validThrough: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+          employmentType: job.jobType === 'contract' ? 'CONTRACT' : 'TEMPORARY',
+          location: job.location || 'Kenya',
+          salary: job.budget / 100,
+        }}
+      />
+      <div className="max-w-4xl mx-auto space-y-6">
+        <Button 
+          variant="ghost" 
+          className="text-white/60 hover:text-white pl-0" 
+          onClick={() => setLocation("/jobs")}
+          data-testid="button-back-to-jobs"
+        >
+          <ArrowLeft className="w-4 h-4 mr-2" />
+          Back to Jobs
+        </Button>
 
-      <GlassCard className="p-8">
-        <div className="flex flex-col md:flex-row justify-between gap-6 mb-8">
-          <div>
-            <div className="flex items-center gap-3 mb-2 flex-wrap">
-              <h1 className="text-3xl font-display font-bold text-white">{job.title}</h1>
-              <StatusBadge status={job.status as any} />
-              {getJobTypeBadge()}
+        <GlassCard className="p-8">
+          <div className="flex flex-col md:flex-row justify-between gap-6 mb-8">
+            <div>
+              <div className="flex items-center gap-3 mb-2 flex-wrap">
+                <h1 className="text-3xl font-display font-bold text-white">{job.title}</h1>
+                <StatusBadge status={job.status as any} />
+                {getJobTypeBadge()}
+              </div>
+              <p className="text-white/60 text-lg">Posted by Employer #{job.employerId}</p>
             </div>
-            <p className="text-white/60 text-lg">Posted by Employer #{job.employerId}</p>
-          </div>
           
           <div className="flex flex-col items-end gap-2">
             <span className="text-3xl font-bold text-teal-400 font-mono">
@@ -431,6 +448,7 @@ export default function JobDetailsPage() {
           </div>
         </GlassCard>
       )}
-    </div>
+      </div>
+    </>
   );
 }

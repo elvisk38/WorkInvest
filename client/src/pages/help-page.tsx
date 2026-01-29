@@ -1,6 +1,7 @@
 import { GlassCard } from "@/components/GlassCard";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
+import { SEO } from "@/components/SEO";
 import { MessageCircle, Mail, Phone, HelpCircle } from "lucide-react";
 
 const faqs = [
@@ -32,11 +33,18 @@ const faqs = [
 
 export default function HelpPage() {
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-3xl font-display font-bold text-white">Help & Support</h1>
-        <p className="text-white/60">Get answers to common questions or reach out to us</p>
-      </div>
+    <>
+      <SEO 
+        title="Contact WorkInvest | Get Support & Partnership Info"
+        description="Have questions about jobs or hiring on WorkInvest? Reach our support team for help with your account, payments, or partnership opportunities in Kenya."
+        keywords="contact WorkInvest, support Kenya, help, FAQ, customer service, M-Pesa support"
+        url="/help"
+      />
+      <div className="space-y-8">
+        <div>
+          <h1 className="text-3xl font-display font-bold text-white">Help & Support</h1>
+          <p className="text-white/60">Get answers to common questions or reach out to us</p>
+        </div>
 
       <div className="grid md:grid-cols-3 gap-6">
         <GlassCard className="p-6 text-center hover-elevate cursor-pointer">
@@ -87,6 +95,7 @@ export default function HelpPage() {
           ))}
         </Accordion>
       </GlassCard>
-    </div>
+      </div>
+    </>
   );
 }
