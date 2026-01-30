@@ -185,6 +185,93 @@ export async function registerRoutes(
     res.json(updatedJob);
   });
 
+  // Seeker pays allocation fee to start working on assigned job
+  const ALLOCATION_FEE = 100; // KES 100
+  app.post("/api/applications/:id/pay-allocation-fee", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'seeker') {
+      return res.status(401).json({ message: "Only job seekers can pay allocation fees" });
+    }
+
+    const applicationId = parseInt(req.params.id);
+    const application = await storage.getApplication(applicationId);
+    
+    if (!application) {
+      return res.status(404).json({ message: "Application not found" });
+    }
+    if (application.seekerId !== req.user.id) {
+      return res.status(403).json({ message: "Not authorized" });
+    }
+    if (application.status !== 'approved') {
+      return res.status(400).json({ message: "Application must be approved first" });
+    }
+    if (application.allocationFeePaid) {
+      return res.status(400).json({ message: "Allocation fee already paid" });
+    }
+
+    // Get seeker's wallet
+    const seekerWallet = await storage.getUserWallet(req.user.id);
+    if (!seekerWallet) {
+      return res.status(400).json({ message: "Wallet not found. Please contact support." });
+    }
+    if (seekerWallet.balance < ALLOCATION_FEE) {
+      return res.status(400).json({ message: `Insufficient balance. You need KES ${ALLOCATION_FEE} to pay the allocation fee.` });
+    }
+
+    // Get platform wallet
+    const platformWallet = await storage.getPlatformWallet();
+    if (!platformWallet) {
+      return res.status(500).json({ message: "Platform wallet not configured" });
+    }
+
+    try {
+      // Deduct from seeker wallet and credit platform wallet
+      await storage.updateWalletBalance(seekerWallet.id, seekerWallet.balance - ALLOCATION_FEE);
+      await storage.updateWalletBalance(platformWallet.id, platformWallet.balance + ALLOCATION_FEE);
+
+      // Create transaction records
+      const job = await storage.getJob(application.jobId);
+      const reference = `ALLOC-${applicationId}-${Date.now()}`;
+      
+      await storage.createTransaction({
+        walletId: seekerWallet.id,
+        fromWalletId: seekerWallet.id,
+        toWalletId: platformWallet.id,
+        type: 'payment_out',
+        amount: ALLOCATION_FEE,
+        reference,
+        description: `Allocation fee for job: ${job?.title || 'Unknown'}`,
+        status: 'completed'
+      });
+
+      await storage.createTransaction({
+        walletId: platformWallet.id,
+        fromWalletId: seekerWallet.id,
+        toWalletId: platformWallet.id,
+        type: 'payment_in',
+        amount: ALLOCATION_FEE,
+        reference,
+        description: `Allocation fee received for job: ${job?.title || 'Unknown'}`,
+        status: 'completed'
+      });
+
+      // Mark allocation fee as paid
+      await storage.updateApplicationAllocationFee(applicationId, true);
+
+      // Notify seeker
+      await storage.createNotification({
+        userId: req.user.id,
+        title: "Allocation Fee Paid",
+        message: `You have paid KES ${ALLOCATION_FEE} allocation fee for "${job?.title}". You can now start working on the job.`,
+        type: "success"
+      });
+
+      res.json({ success: true, message: "Allocation fee paid successfully. You can now start working." });
+    } catch (error) {
+      console.error("Error processing allocation fee:", error);
+      return res.status(500).json({ message: "Failed to process allocation fee" });
+    }
+  });
+
   // Seeker submits completed work
   app.post("/api/jobs/:id/submit", async (req, res) => {
     if (!req.isAuthenticated() || req.user.role !== 'seeker') {

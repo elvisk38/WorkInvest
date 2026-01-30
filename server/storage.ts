@@ -34,6 +34,7 @@ export interface IStorage {
   getApplicationsByJob(jobId: number): Promise<(Application & { seeker: User })[]>;
   getApplicationsBySeeker(seekerId: number): Promise<(Application & { job: Job })[]>;
   updateApplicationStatus(id: number, status: Application["status"]): Promise<Application>;
+  updateApplicationAllocationFee(id: number, paid: boolean): Promise<Application>;
   getApplication(id: number): Promise<Application | undefined>;
   
   getWallet(userId: number): Promise<Wallet | undefined>;
@@ -218,6 +219,17 @@ export class DatabaseStorage implements IStorage {
   async updateApplicationStatus(id: number, status: Application["status"]): Promise<Application> {
     const [updated] = await db.update(applications)
       .set({ status })
+      .where(eq(applications.id, id))
+      .returning();
+    return updated;
+  }
+
+  async updateApplicationAllocationFee(id: number, paid: boolean): Promise<Application> {
+    const [updated] = await db.update(applications)
+      .set({ 
+        allocationFeePaid: paid,
+        allocationFeePaidAt: paid ? new Date() : null
+      })
       .where(eq(applications.id, id))
       .returning();
     return updated;
