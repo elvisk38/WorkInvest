@@ -41,6 +41,7 @@ Preferred communication style: Simple, everyday language.
 - **Applications**: Modern application form with comprehensive fields:
   - coverLetter, phoneNumber, experience, skills, availability, expectedRate, portfolioUrl, cvUrl
   - CV is optional for casual jobs but mandatory for professional/contract jobs
+  - `allocationFeePaid`, `allocationFeePaidAt`: Tracks if seeker paid the 100 KES allocation fee to start working
 - **Wallets**: Each user has a wallet for tracking earnings/payments
 - **Transactions**: Deposit/withdrawal/payment records with types (deposit, withdrawal, payment_in, payment_out)
 - **Notifications**: In-app notification system
@@ -49,9 +50,10 @@ Preferred communication style: Simple, everyday language.
 1. **Employer posts job** → Status: `open`
 2. **Seekers apply** → Application status: `pending`
 3. **Employer assigns job** → Job status: `assigned`, Application status: `approved`
-4. **Seeker submits work** → Job status: `submitted`
-5. **Employer reviews** → Job status: `approved` or `rejected`
-6. **Employer pays** → Money transfers from employer wallet to seeker wallet, Job status: `paid`/`completed`
+4. **Seeker pays allocation fee** → KES 100 from seeker wallet to platform wallet (required to start work)
+5. **Seeker submits work** → Job status: `submitted`
+6. **Employer reviews** → Job status: `approved` or `rejected`
+7. **Employer pays** → Money transfers from employer wallet to seeker wallet, Job status: `paid`/`completed`
 
 ### Payment Flow (Escrow-Based)
 

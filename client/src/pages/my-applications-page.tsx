@@ -194,9 +194,9 @@ export default function MyApplicationsPage() {
                           <span className="font-medium">You're all set! Start working on the job.</span>
                         </div>
                         <Link href={`/jobs/${app.jobId}`}>
-                          <Button variant="link" className="text-teal-400 p-0 mt-2 h-auto">
+                          <span className="inline-flex items-center text-teal-400 hover:text-teal-300 mt-2 cursor-pointer text-sm font-medium">
                             View Job Details <ArrowRight className="w-4 h-4 ml-1" />
-                          </Button>
+                          </span>
                         </Link>
                       </div>
                     )}
@@ -212,9 +212,9 @@ export default function MyApplicationsPage() {
                               Make sure you have at least KES {ALLOCATION_FEE} in your wallet.
                             </p>
                             <Link href="/wallet">
-                              <Button variant="link" className="text-amber-400 p-0 mt-1 h-auto text-sm">
+                              <span className="inline-flex items-center text-amber-400 hover:text-amber-300 mt-1 cursor-pointer text-sm font-medium">
                                 Go to Wallet <ArrowRight className="w-3 h-3 ml-1" />
-                              </Button>
+                              </span>
                             </Link>
                           </div>
                         </div>

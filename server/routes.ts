@@ -208,6 +208,15 @@ export async function registerRoutes(
       return res.status(400).json({ message: "Allocation fee already paid" });
     }
 
+    // Verify job is assigned to this seeker
+    const job = await storage.getJob(application.jobId);
+    if (!job) {
+      return res.status(404).json({ message: "Job not found" });
+    }
+    if (job.assignedSeekerId !== req.user.id) {
+      return res.status(400).json({ message: "Job must be assigned to you before paying allocation fee" });
+    }
+
     // Get seeker's wallet
     const seekerWallet = await storage.getUserWallet(req.user.id);
     if (!seekerWallet) {
@@ -224,35 +233,21 @@ export async function registerRoutes(
     }
 
     try {
-      // Deduct from seeker wallet and credit platform wallet
-      await storage.updateWalletBalance(seekerWallet.id, seekerWallet.balance - ALLOCATION_FEE);
-      await storage.updateWalletBalance(platformWallet.id, platformWallet.balance + ALLOCATION_FEE);
-
-      // Create transaction records
-      const job = await storage.getJob(application.jobId);
       const reference = `ALLOC-${applicationId}-${Date.now()}`;
       
-      await storage.createTransaction({
-        walletId: seekerWallet.id,
-        fromWalletId: seekerWallet.id,
-        toWalletId: platformWallet.id,
-        type: 'payment_out',
-        amount: ALLOCATION_FEE,
+      // Use atomic transfer for safe money transfer
+      const transferResult = await storage.atomicTransfer(
+        seekerWallet.id,
+        platformWallet.id,
+        ALLOCATION_FEE,
+        'payment_out',
         reference,
-        description: `Allocation fee for job: ${job?.title || 'Unknown'}`,
-        status: 'completed'
-      });
+        `Allocation fee for job: ${job.title}`
+      );
 
-      await storage.createTransaction({
-        walletId: platformWallet.id,
-        fromWalletId: seekerWallet.id,
-        toWalletId: platformWallet.id,
-        type: 'payment_in',
-        amount: ALLOCATION_FEE,
-        reference,
-        description: `Allocation fee received for job: ${job?.title || 'Unknown'}`,
-        status: 'completed'
-      });
+      if (!transferResult.success) {
+        return res.status(400).json({ message: transferResult.message || "Failed to process allocation fee" });
+      }
 
       // Mark allocation fee as paid
       await storage.updateApplicationAllocationFee(applicationId, true);
@@ -261,7 +256,7 @@ export async function registerRoutes(
       await storage.createNotification({
         userId: req.user.id,
         title: "Allocation Fee Paid",
-        message: `You have paid KES ${ALLOCATION_FEE} allocation fee for "${job?.title}". You can now start working on the job.`,
+        message: `You have paid KES ${ALLOCATION_FEE} allocation fee for "${job.title}". You can now start working on the job.`,
         type: "success"
       });
 
