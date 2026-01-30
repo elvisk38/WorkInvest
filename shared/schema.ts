@@ -67,6 +67,8 @@ export const applications = pgTable("applications", {
   availability: text("availability"),
   expectedRate: integer("expected_rate"),
   portfolioUrl: text("portfolio_url"),
+  allocationFeePaid: boolean("allocation_fee_paid").default(false),
+  allocationFeePaidAt: timestamp("allocation_fee_paid_at"),
   createdAt: timestamp("created_at").defaultNow(),
 }, (table) => ({
   jobIdx: index("applications_job_idx").on(table.jobId),
