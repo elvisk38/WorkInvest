@@ -4,13 +4,44 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { SEO } from "@/components/SEO";
-import { Loader2, ArrowUpRight, ArrowDownLeft, Wallet as WalletIcon, ExternalLink, CheckCircle, AlertCircle } from "lucide-react";
-import { useState, useEffect } from "react";
+import { Loader2, ArrowUpRight, ArrowDownLeft, Wallet as WalletIcon, CreditCard, CheckCircle, AlertCircle } from "lucide-react";
+import { useState, useEffect, useCallback } from "react";
 import { format } from "date-fns";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
-import { useSearch } from "wouter";
 import { queryClient } from "@/lib/queryClient";
+
+declare global {
+  interface Window {
+    PaystackPop: {
+      setup: (config: {
+        key: string;
+        email: string;
+        amount: number;
+        ref: string;
+        currency?: string;
+        metadata?: Record<string, any>;
+        onClose: () => void;
+        callback: (response: { reference: string; status: string }) => void;
+      }) => { openIframe: () => void };
+    };
+  }
+}
+
+function loadPaystackScript(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (window.PaystackPop) {
+      resolve();
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://js.paystack.co/v1/inline.js";
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error("Failed to load Paystack"));
+    document.head.appendChild(script);
+  });
+}
 
 export default function WalletPage() {
   const { user } = useAuth();
@@ -18,59 +49,50 @@ export default function WalletPage() {
   const deposit = useDeposit();
   const withdraw = useWithdraw();
   const { toast } = useToast();
-  const searchString = useSearch();
 
   const [amount, setAmount] = useState("");
   const [phoneNumber, setPhoneNumber] = useState(user?.mpesaNumber || "");
   const [activeAction, setActiveAction] = useState<"deposit" | "withdraw" | null>(null);
-  const [verifying, setVerifying] = useState(false);
+  const [processingPayment, setProcessingPayment] = useState(false);
   const [verifyResult, setVerifyResult] = useState<"success" | "error" | null>(null);
 
   const isSeeker = user?.role === "seeker";
   const isEmployer = user?.role === "employer";
 
-  useEffect(() => {
-    const params = new URLSearchParams(searchString);
-    const isCallback = params.get("deposit") === "callback";
-    const reference = params.get("reference") || params.get("trxref");
-
-    if (isCallback && reference && !verifying && !verifyResult) {
-      setVerifying(true);
-      fetch(`/api/wallet/verify-deposit?reference=${encodeURIComponent(reference)}`)
-        .then(async (res) => {
-          if (res.ok) {
-            const data = await res.json();
-            setVerifyResult("success");
-            toast({
-              title: "Deposit Successful",
-              description: data.alreadyCredited
-                ? "This deposit was already credited to your wallet."
-                : `KES ${(data.amount / 100).toLocaleString()} added to your wallet.`,
-            });
-            queryClient.invalidateQueries({ queryKey: ["/api/wallet"] });
-          } else {
-            setVerifyResult("error");
-            const err = await res.json();
-            toast({
-              title: "Deposit Verification Failed",
-              description: err.message || "Could not verify payment. Please contact support.",
-              variant: "destructive",
-            });
-          }
-        })
-        .catch(() => {
-          setVerifyResult("error");
-          toast({
-            title: "Verification Error",
-            description: "Something went wrong. Please try again or contact support.",
-            variant: "destructive",
-          });
-        })
-        .finally(() => setVerifying(false));
-
-      window.history.replaceState({}, "", "/wallet");
+  const verifyPayment = useCallback(async (reference: string) => {
+    setProcessingPayment(true);
+    try {
+      const res = await fetch(`/api/wallet/verify-deposit?reference=${encodeURIComponent(reference)}`);
+      if (res.ok) {
+        const data = await res.json();
+        setVerifyResult("success");
+        toast({
+          title: "Deposit Successful",
+          description: data.alreadyCredited
+            ? "This deposit was already credited to your wallet."
+            : `KES ${(data.amount / 100).toLocaleString()} added to your wallet.`,
+        });
+        queryClient.invalidateQueries({ queryKey: ["/api/wallet"] });
+      } else {
+        setVerifyResult("error");
+        const err = await res.json();
+        toast({
+          title: "Deposit Verification Failed",
+          description: err.message || "Could not verify payment. Please contact support.",
+          variant: "destructive",
+        });
+      }
+    } catch {
+      setVerifyResult("error");
+      toast({
+        title: "Verification Error",
+        description: "Something went wrong. Please try again or contact support.",
+        variant: "destructive",
+      });
+    } finally {
+      setProcessingPayment(false);
     }
-  }, [searchString]);
+  }, [toast]);
 
   const handleDeposit = async () => {
     const val = parseInt(amount);
@@ -80,11 +102,46 @@ export default function WalletPage() {
     }
 
     try {
-      const result = await deposit.mutateAsync({ amount: val });
-      if (result.authorizationUrl) {
-        window.location.href = result.authorizationUrl;
+      setProcessingPayment(true);
+
+      const [depositResult, keyResult] = await Promise.all([
+        deposit.mutateAsync({ amount: val }),
+        fetch("/api/paystack/public-key").then(r => r.json()),
+      ]);
+
+      if (!keyResult.publicKey) {
+        throw new Error("Payment system not configured");
       }
+
+      await loadPaystackScript();
+
+      const email = user?.email || `${user?.username}@workinvest.co.ke`;
+
+      setActiveAction(null);
+      setAmount("");
+
+      const handler = window.PaystackPop.setup({
+        key: keyResult.publicKey,
+        email,
+        amount: val * 100,
+        ref: depositResult.transactionId,
+        currency: "KES",
+        metadata: {
+          userId: user?.id,
+          walletId: wallet?.id,
+          type: "wallet_deposit",
+        },
+        callback: (response) => {
+          verifyPayment(response.reference);
+        },
+        onClose: () => {
+          setProcessingPayment(false);
+        },
+      });
+
+      handler.openIframe();
     } catch (e: any) {
+      setProcessingPayment(false);
       toast({ title: "Deposit Failed", description: e.message || "Could not start payment", variant: "destructive" });
     }
   };
@@ -102,7 +159,7 @@ export default function WalletPage() {
     }
   };
 
-  const isPending = deposit.isPending || withdraw.isPending;
+  const isPending = deposit.isPending || withdraw.isPending || processingPayment;
 
   if (isLoading) return <div className="flex justify-center py-20"><Loader2 className="animate-spin text-primary" /></div>;
   if (!wallet) return null;
@@ -123,12 +180,12 @@ export default function WalletPage() {
           </p>
         </div>
 
-        {verifying && (
+        {processingPayment && (
           <GlassCard className="p-6 flex items-center gap-4 border-primary/30">
             <Loader2 className="w-6 h-6 text-primary animate-spin" />
             <div>
-              <p className="text-white font-medium">Verifying your deposit...</p>
-              <p className="text-white/50 text-sm">Please wait while we confirm your payment.</p>
+              <p className="text-white font-medium">Processing your payment...</p>
+              <p className="text-white/50 text-sm">Please complete the payment in the popup window.</p>
             </div>
           </GlassCard>
         )}
@@ -169,7 +226,7 @@ export default function WalletPage() {
 
             <div className="flex gap-4 mt-8">
               {isEmployer && (
-                <Dialog open={activeAction === "deposit"} onOpenChange={(open) => { setActiveAction(open ? "deposit" : null); setAmount(""); }}>
+                <Dialog open={activeAction === "deposit"} onOpenChange={(open) => { setActiveAction(open ? "deposit" : null); setAmount(""); setVerifyResult(null); }}>
                   <DialogTrigger asChild>
                     <Button className="glass-button flex-1 gap-2 h-12" data-testid="button-deposit">
                       <ArrowDownLeft className="w-4 h-4" /> Deposit
@@ -181,7 +238,7 @@ export default function WalletPage() {
                     </DialogHeader>
                     <div className="space-y-4 py-4">
                       <p className="text-white/50 text-sm">
-                        You'll be redirected to Paystack to complete payment via M-Pesa, card, or bank transfer.
+                        Pay securely via M-Pesa, card, or bank transfer. The payment form will open in a popup on this page.
                       </p>
                       <div className="space-y-2">
                         <label className="text-sm">Amount (KES)</label>
@@ -221,7 +278,7 @@ export default function WalletPage() {
                           <Loader2 className="w-4 h-4 animate-spin" />
                         ) : (
                           <>
-                            <ExternalLink className="w-4 h-4" />
+                            <CreditCard className="w-4 h-4" />
                             Pay KES {amount ? parseInt(amount).toLocaleString() : "0"} via Paystack
                           </>
                         )}

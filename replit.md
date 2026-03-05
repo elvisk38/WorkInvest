@@ -62,13 +62,15 @@ Preferred communication style: Simple, everyday language.
 - **Escrow Wallets**: Per-job escrow holding funds until work completion
 - **Platform Wallet**: Collects commission fees (10% default, configurable)
 
-#### Wallet Deposit Flow (Paystack Integration)
+#### Wallet Deposit Flow (Paystack Inline Integration)
 1. **User clicks Deposit** → Enters amount, clicks "Pay via Paystack"
-2. **Server initializes Paystack transaction** → Creates pending transaction record
-3. **User redirected to Paystack checkout** → Pays via M-Pesa, card, or bank
-4. **Paystack redirects back** → Frontend calls `/api/wallet/verify-deposit` with reference
-5. **Server verifies with Paystack API** → Checks idempotency, credits wallet atomically
-6. **Webhook backup** → `/api/paystack/webhook` handles `charge.success` events with raw body HMAC verification
+2. **Server initializes Paystack transaction** → Creates pending transaction record, returns accessCode
+3. **Paystack Inline popup opens** → SDK loaded from `js.paystack.co/v1/inline.js`, popup opens on same page (no redirect)
+4. **User pays in popup** → M-Pesa, card, or bank transfer
+5. **Popup callback fires** → Frontend calls `/api/wallet/verify-deposit` with reference
+6. **Server verifies with Paystack API** → Checks idempotency, credits wallet atomically
+7. **Webhook backup** → `/api/paystack/webhook` handles `charge.success` events with raw body HMAC verification
+- **Public Key Endpoint**: GET `/api/paystack/public-key` returns the public key to frontend for Paystack Inline SDK
 - **Key Source**: Paystack keys read from DB `platformConfig` table first, falling back to environment variables (PAYSTACK_SECRET_KEY, PAYSTACK_PUBLIC_KEY). Keys cached for 60s per key type.
 - **Admin Key Management**: Admin can view/update Paystack API keys from Admin Portal → Settings tab. Keys stored in `platformConfig` override env vars. GET `/api/admin/settings/paystack` returns masked keys + status, PUT updates keys and clears cache.
 

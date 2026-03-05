@@ -399,6 +399,15 @@ export async function registerRoutes(
     res.json({ ...wallet, transactions });
   });
 
+  app.get("/api/paystack/public-key", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    const publicKey = await getPaystackPublicKey();
+    if (!publicKey) {
+      return res.status(500).json({ message: "Payment system not configured" });
+    }
+    res.json({ publicKey });
+  });
+
   app.post(api.wallet.deposit.path, async (req, res) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
     const { amount } = req.body;
