@@ -67,9 +67,10 @@ Preferred communication style: Simple, everyday language.
 2. **Server initializes Paystack transaction** → Creates pending transaction record
 3. **User redirected to Paystack checkout** → Pays via M-Pesa, card, or bank
 4. **Paystack redirects back** → Frontend calls `/api/wallet/verify-deposit` with reference
-5. **Server verifies with Paystack API** → Checks idempotency, credits wallet
-6. **Webhook backup** → `/api/paystack/webhook` handles `charge.success` events
-- **Environment Variables**: PAYSTACK_SECRET_KEY, PAYSTACK_PUBLIC_KEY
+5. **Server verifies with Paystack API** → Checks idempotency, credits wallet atomically
+6. **Webhook backup** → `/api/paystack/webhook` handles `charge.success` events with raw body HMAC verification
+- **Key Source**: Paystack keys read from DB `platformConfig` table first, falling back to environment variables (PAYSTACK_SECRET_KEY, PAYSTACK_PUBLIC_KEY). Keys cached for 60s per key type.
+- **Admin Key Management**: Admin can view/update Paystack API keys from Admin Portal → Settings tab. Keys stored in `platformConfig` override env vars. GET `/api/admin/settings/paystack` returns masked keys + status, PUT updates keys and clears cache.
 
 #### Escrow Funding Flow (Pesapal Integration)
 1. **Employer posts job** → System creates escrow wallet for job
