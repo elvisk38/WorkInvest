@@ -148,6 +148,12 @@ All API routes defined in shared/routes.ts with:
 - **Recharts**: Data visualization for earnings/wallet charts
 - **Lucide React**: Icon library
 
+### Public Pages
+- **Auth Page** (`/`, `/auth`): Split-screen login/register with animated tabs, glassmorphism design
+- **Become a Member** (`/become-member`): Marketing landing page with hero, stats, benefits, how-it-works, pricing plans, testimonials, and CTA sections. Uses framer-motion scroll animations.
+- **Admin Login** (`/admin-login`): Separate admin authentication portal
+- **Reset Password** (`/reset-password`): Password recovery flow
+
 ### SEO Implementation
 - **react-helmet-async**: Dynamic meta tag management per page
 - **SEO Component**: Reusable component at `client/src/components/SEO.tsx`

@@ -27,6 +27,7 @@ import AdminPortal from "@/pages/admin-portal";
 import ProfilePage from "@/pages/profile-page";
 import EarningsPage from "@/pages/earnings-page";
 import ResetPasswordPage from "@/pages/reset-password-page";
+import BecomeMemberPage from "@/pages/become-member-page";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -41,6 +42,7 @@ function Router() {
           <Route path="/auth" component={AuthPage} />
           <Route path="/admin-login" component={AdminLoginPage} />
           <Route path="/reset-password" component={ResetPasswordPage} />
+          <Route path="/become-member" component={BecomeMemberPage} />
           
           <Route path="/dashboard">
             <ProtectedRoute>

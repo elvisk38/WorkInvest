@@ -586,9 +586,14 @@ export default function AuthPage() {
               </div>
             </div>
 
-            <p className="text-center text-white/20 text-xs mt-6">
-              By continuing, you agree to WorkInvest's Terms of Service
-            </p>
+            <div className="text-center mt-6 space-y-2">
+              <Link href="/become-member" className="text-teal-400/70 hover:text-teal-400 text-sm transition-colors" data-testid="link-become-member">
+                Why join WorkInvest?
+              </Link>
+              <p className="text-white/20 text-xs">
+                By continuing, you agree to WorkInvest's Terms of Service
+              </p>
+            </div>
           </motion.div>
         </div>
       </div>
