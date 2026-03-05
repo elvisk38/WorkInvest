@@ -62,6 +62,15 @@ Preferred communication style: Simple, everyday language.
 - **Escrow Wallets**: Per-job escrow holding funds until work completion
 - **Platform Wallet**: Collects commission fees (10% default, configurable)
 
+#### Wallet Deposit Flow (Paystack Integration)
+1. **User clicks Deposit** → Enters amount, clicks "Pay via Paystack"
+2. **Server initializes Paystack transaction** → Creates pending transaction record
+3. **User redirected to Paystack checkout** → Pays via M-Pesa, card, or bank
+4. **Paystack redirects back** → Frontend calls `/api/wallet/verify-deposit` with reference
+5. **Server verifies with Paystack API** → Checks idempotency, credits wallet
+6. **Webhook backup** → `/api/paystack/webhook` handles `charge.success` events
+- **Environment Variables**: PAYSTACK_SECRET_KEY, PAYSTACK_PUBLIC_KEY
+
 #### Escrow Funding Flow (Pesapal Integration)
 1. **Employer posts job** → System creates escrow wallet for job
 2. **Employer funds escrow** → Pesapal order created with job budget

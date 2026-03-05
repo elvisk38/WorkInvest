@@ -175,9 +175,9 @@ export const api = {
     deposit: {
       method: 'POST' as const,
       path: '/api/wallet/deposit',
-      input: z.object({ amount: z.number(), phoneNumber: z.string() }),
+      input: z.object({ amount: z.number(), phoneNumber: z.string().optional() }),
       responses: {
-        200: z.object({ message: z.string(), transactionId: z.string() }),
+        200: z.object({ message: z.string(), transactionId: z.string(), authorizationUrl: z.string().optional(), accessCode: z.string().optional() }),
       },
     },
     withdraw: {

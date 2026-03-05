@@ -4,6 +4,7 @@ import { setupAuth, hashPassword } from "./auth";
 import { storage } from "./storage";
 import { api } from "@shared/routes";
 import { z } from "zod";
+import { initializeTransaction, verifyTransaction, verifyWebhookSignature } from "./services/paystack";
 
 export async function registerRoutes(
   httpServer: Server,
@@ -400,24 +401,151 @@ export async function registerRoutes(
 
   app.post(api.wallet.deposit.path, async (req, res) => {
     if (!req.isAuthenticated()) return res.sendStatus(401);
-    const { amount, phoneNumber } = req.body;
-    
+    const { amount } = req.body;
+
+    if (!amount || amount < 10) {
+      return res.status(400).json({ message: "Minimum deposit is KES 10" });
+    }
+
     let wallet = await storage.getWallet(req.user.id);
     if (!wallet) {
       wallet = await storage.createWallet(req.user.id);
     }
 
-    await storage.updateWalletBalance(req.user.id, amount * 100);
-    await storage.createTransaction({
-      walletId: wallet.id,
-      type: 'deposit',
-      amount: amount * 100,
-      reference: `MPESA-${Math.random().toString(36).substring(2, 10).toUpperCase()}`,
-      description: `MPesa deposit from ${phoneNumber}`,
-      status: 'completed'
-    });
+    const email = req.user.email || `${req.user.username}@workinvest.co.ke`;
+    const reference = `WI-DEP-${req.user.id}-${Date.now()}`;
+    const appUrl = process.env.APP_URL || `https://${process.env.REPLIT_DOMAINS?.split(",")[0] || "localhost:5000"}`;
+    const callbackUrl = `${appUrl}/wallet?deposit=callback`;
 
-    res.json({ message: "Deposit successful (Simulated)", transactionId: "MPESA-DEMO" });
+    try {
+      const paystackRes = await initializeTransaction({
+        email,
+        amount: amount * 100,
+        reference,
+        callbackUrl,
+        metadata: {
+          userId: req.user.id,
+          walletId: wallet.id,
+          type: "wallet_deposit",
+        },
+      });
+
+      if (!paystackRes.status) {
+        return res.status(400).json({ message: paystackRes.message || "Failed to initialize payment" });
+      }
+
+      await storage.createTransaction({
+        walletId: wallet.id,
+        type: 'deposit',
+        amount: amount * 100,
+        reference,
+        description: `Paystack deposit (pending)`,
+        status: 'pending'
+      });
+
+      res.json({
+        message: "Payment initialized",
+        transactionId: reference,
+        authorizationUrl: paystackRes.data.authorization_url,
+        accessCode: paystackRes.data.access_code,
+      });
+    } catch (error: any) {
+      console.error("Paystack init error:", error);
+      res.status(500).json({ message: error.message || "Payment initialization failed" });
+    }
+  });
+
+  app.get("/api/wallet/verify-deposit", async (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+
+    const reference = req.query.reference as string;
+    if (!reference) {
+      return res.status(400).json({ message: "Reference is required" });
+    }
+
+    try {
+      const verification = await verifyTransaction(reference);
+
+      if (!verification.status || verification.data.status !== "success") {
+        return res.status(400).json({ message: "Payment not successful", status: verification.data?.status });
+      }
+
+      const userId = verification.data.metadata?.userId;
+      if (userId !== req.user.id) {
+        return res.status(403).json({ message: "Not authorized to verify this transaction" });
+      }
+
+      const amountInCents = verification.data.amount;
+      
+      const existingTx = await storage.getTransactionByReference(reference);
+      if (existingTx && existingTx.status !== 'pending') {
+        return res.json({ message: "Deposit already credited", alreadyCredited: true, amount: existingTx.amount });
+      }
+
+      if (existingTx && existingTx.amount !== amountInCents) {
+        console.error(`Paystack amount mismatch: expected ${existingTx.amount}, got ${amountInCents} for ref ${reference}`);
+        return res.status(400).json({ message: "Payment amount mismatch. Please contact support." });
+      }
+
+      const credited = await storage.creditWalletDeposit(reference, req.user.id, amountInCents, `Paystack deposit via ${verification.data.channel}`);
+
+      if (credited.success && !credited.alreadyCredited) {
+        await storage.createNotification({
+          userId: req.user.id,
+          title: "Deposit Successful",
+          message: `KES ${(amountInCents / 100).toLocaleString()} has been added to your wallet.`,
+          type: "success"
+        });
+      }
+
+      res.json({ message: "Deposit verified and credited", amount: amountInCents, alreadyCredited: credited.alreadyCredited });
+    } catch (error: any) {
+      console.error("Paystack verify error:", error);
+      res.status(500).json({ message: error.message || "Verification failed" });
+    }
+  });
+
+  app.post("/api/paystack/webhook", async (req, res) => {
+    if (!process.env.PAYSTACK_SECRET_KEY) {
+      console.error("Paystack webhook: PAYSTACK_SECRET_KEY not configured");
+      return res.sendStatus(500);
+    }
+
+    const signature = req.headers["x-paystack-signature"] as string;
+    if (!signature) {
+      return res.sendStatus(400);
+    }
+
+    const rawBody = (req as any).rawBody ? (req as any).rawBody.toString() : JSON.stringify(req.body);
+    if (!verifyWebhookSignature(rawBody, signature)) {
+      console.error("Paystack webhook: signature verification failed");
+      return res.sendStatus(401);
+    }
+
+    const event = req.body;
+    if (event.event === "charge.success") {
+      const data = event.data;
+      const reference = data.reference;
+      const metadata = data.metadata || {};
+
+      if (metadata.type === "wallet_deposit" && metadata.userId && metadata.walletId) {
+        try {
+          const credited = await storage.creditWalletDeposit(reference, metadata.userId, data.amount, `Paystack deposit via ${data.channel}`);
+          if (credited.success && !credited.alreadyCredited) {
+            await storage.createNotification({
+              userId: metadata.userId,
+              title: "Deposit Successful",
+              message: `KES ${(data.amount / 100).toLocaleString()} has been added to your wallet.`,
+              type: "success"
+            });
+          }
+        } catch (err) {
+          console.error("Paystack webhook processing error:", err);
+        }
+      }
+    }
+
+    res.sendStatus(200);
   });
 
   app.post(api.wallet.withdraw.path, async (req, res) => {

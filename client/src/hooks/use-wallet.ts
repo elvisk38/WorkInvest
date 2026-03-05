@@ -16,14 +16,17 @@ export function useWallet() {
 export function useDeposit() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: DepositRequest) => {
+    mutationFn: async (data: { amount: number }) => {
       const res = await fetch(api.wallet.deposit.path, {
         method: api.wallet.deposit.method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
       });
-      if (!res.ok) throw new Error("Deposit failed");
-      return api.wallet.deposit.responses[200].parse(await res.json());
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ message: "Deposit failed" }));
+        throw new Error(err.message || "Deposit failed");
+      }
+      return res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [api.wallet.get.path] });

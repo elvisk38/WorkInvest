@@ -77,6 +77,11 @@ export interface IStorage {
   atomicTransfer(fromWalletId: number, toWalletId: number, amount: number, type: Transaction['type'], reference: string, description: string, externalRef?: string): Promise<{ success: boolean; message: string; transactionId?: number }>;
   releaseEscrowWithCommission(jobId: number, seekerId: number): Promise<{ success: boolean; message: string; seekerAmount?: number; platformFee?: number }>;
 
+  // Transaction lookup methods
+  getTransactionByReference(reference: string): Promise<Transaction | undefined>;
+  updateTransactionStatus(transactionId: number, status: string, description?: string): Promise<Transaction>;
+  creditWalletDeposit(reference: string, userId: number, amount: number, description: string): Promise<{ success: boolean; alreadyCredited: boolean }>;
+
   // Escrow funding methods
   createEscrowFunding(jobId: number, employerId: number, escrowWalletId: number, amount: number, pesapalOrderId?: string): Promise<EscrowFunding>;
   getEscrowFunding(jobId: number): Promise<EscrowFunding | undefined>;
@@ -272,6 +277,52 @@ export class DatabaseStorage implements IStorage {
     const txs = await db.select().from(transactions)
       .where(and(eq(transactions.walletId, walletId), eq(transactions.type, 'payment_in')));
     return txs.reduce((sum, tx) => sum + tx.amount, 0);
+  }
+
+  async getTransactionByReference(reference: string): Promise<Transaction | undefined> {
+    const [tx] = await db.select().from(transactions).where(eq(transactions.reference, reference));
+    return tx;
+  }
+
+  async updateTransactionStatus(transactionId: number, status: string, description?: string): Promise<Transaction> {
+    const updates: any = { status };
+    if (description) updates.description = description;
+    const [tx] = await db.update(transactions).set(updates).where(eq(transactions.id, transactionId)).returning();
+    return tx;
+  }
+
+  async creditWalletDeposit(reference: string, userId: number, amount: number, description: string): Promise<{ success: boolean; alreadyCredited: boolean }> {
+    const result = await db.transaction(async (tx) => {
+      const [existingTx] = await tx.select().from(transactions).where(eq(transactions.reference, reference)).for('update');
+
+      if (existingTx && existingTx.status === 'completed') {
+        return { success: true, alreadyCredited: true };
+      }
+
+      const wallet = await this.getWallet(userId);
+      if (!wallet) {
+        throw new Error("Wallet not found for user");
+      }
+
+      await tx.update(wallets).set({ balance: wallet.balance + amount }).where(eq(wallets.id, wallet.id));
+
+      if (existingTx) {
+        await tx.update(transactions).set({ status: 'completed', description }).where(eq(transactions.id, existingTx.id));
+      } else {
+        await tx.insert(transactions).values({
+          walletId: wallet.id,
+          type: 'deposit',
+          amount,
+          reference,
+          description,
+          status: 'completed'
+        });
+      }
+
+      return { success: true, alreadyCredited: false };
+    });
+
+    return result;
   }
 
   async createPasswordResetToken(userId: number, token: string, expiresAt: Date): Promise<PasswordResetToken> {
