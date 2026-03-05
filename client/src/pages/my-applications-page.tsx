@@ -106,32 +106,34 @@ export default function MyApplicationsPage() {
           applicationId,
           type: "allocation_fee",
         },
-        callback: async (response) => {
-          try {
-            const verifyRes = await fetch(`/api/applications/${applicationId}/verify-allocation-fee?reference=${encodeURIComponent(response.reference)}`);
-            if (verifyRes.ok) {
+        callback: (response) => {
+          fetch(`/api/applications/${applicationId}/verify-allocation-fee?reference=${encodeURIComponent(response.reference)}`)
+            .then(async (verifyRes) => {
+              if (verifyRes.ok) {
+                toast({
+                  title: "Allocation Fee Paid",
+                  description: "You can now start working on the job!",
+                });
+                queryClient.invalidateQueries({ queryKey: [api.applications.myApplications.path] });
+              } else {
+                const err = await verifyRes.json();
+                toast({
+                  title: "Verification Failed",
+                  description: err.message || "Could not verify payment. Please contact support.",
+                  variant: "destructive",
+                });
+              }
+            })
+            .catch(() => {
               toast({
-                title: "Allocation Fee Paid",
-                description: "You can now start working on the job!",
-              });
-              queryClient.invalidateQueries({ queryKey: [api.applications.myApplications.path] });
-            } else {
-              const err = await verifyRes.json();
-              toast({
-                title: "Verification Failed",
-                description: err.message || "Could not verify payment. Please contact support.",
+                title: "Verification Error",
+                description: "Something went wrong. Please contact support.",
                 variant: "destructive",
               });
-            }
-          } catch {
-            toast({
-              title: "Verification Error",
-              description: "Something went wrong. Please contact support.",
-              variant: "destructive",
+            })
+            .finally(() => {
+              setPayingAppId(null);
             });
-          } finally {
-            setPayingAppId(null);
-          }
         },
         onClose: () => {
           setPayingAppId(null);

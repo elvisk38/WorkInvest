@@ -488,7 +488,13 @@ export class DatabaseStorage implements IStorage {
   async getPlatformWallet(): Promise<Wallet | undefined> {
     const [wallet] = await db.select().from(wallets)
       .where(eq(wallets.walletType, 'platform'));
-    return wallet;
+    if (wallet) return wallet;
+    const [newWallet] = await db.insert(wallets).values({
+      walletType: 'platform',
+      balance: 0,
+      frozenBalance: 0,
+    }).returning();
+    return newWallet;
   }
 
   async createEscrowWallet(jobId: number): Promise<Wallet> {
