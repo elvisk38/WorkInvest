@@ -1,6 +1,9 @@
+import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { GlassCard } from "@/components/GlassCard";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { 
@@ -12,7 +15,14 @@ import {
   Shield,
   User,
   Building,
-  Loader2
+  Loader2,
+  Settings,
+  Key,
+  Eye,
+  EyeOff,
+  CheckCircle,
+  XCircle,
+  Save
 } from "lucide-react";
 import { format } from "date-fns";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -30,8 +40,20 @@ interface AdminStats {
   recentTransactions: Transaction[];
 }
 
+interface PaystackSettings {
+  secretKey: string;
+  publicKey: string;
+  secretKeySet: boolean;
+  publicKeySet: boolean;
+  source: string;
+}
+
 export default function AdminPortal() {
   const { toast } = useToast();
+  const [newSecretKey, setNewSecretKey] = useState("");
+  const [newPublicKey, setNewPublicKey] = useState("");
+  const [showSecretKey, setShowSecretKey] = useState(false);
+  const [showPublicKey, setShowPublicKey] = useState(false);
 
   const { data: stats, isLoading: statsLoading } = useQuery<AdminStats>({
     queryKey: ["/api/admin/stats"],
@@ -43,6 +65,25 @@ export default function AdminPortal() {
 
   const { data: jobs, isLoading: jobsLoading } = useQuery<Job[]>({
     queryKey: ["/api/admin/jobs"],
+  });
+
+  const { data: paystackSettings, isLoading: paystackLoading } = useQuery<PaystackSettings>({
+    queryKey: ["/api/admin/settings/paystack"],
+  });
+
+  const updatePaystackMutation = useMutation({
+    mutationFn: async (data: { secretKey?: string; publicKey?: string }) => {
+      await apiRequest("PUT", "/api/admin/settings/paystack", data);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/settings/paystack"] });
+      setNewSecretKey("");
+      setNewPublicKey("");
+      toast({ title: "Paystack API keys updated successfully" });
+    },
+    onError: () => {
+      toast({ title: "Failed to update API keys", variant: "destructive" });
+    },
   });
 
   const deleteUserMutation = useMutation({
@@ -163,6 +204,10 @@ export default function AdminPortal() {
           </TabsTrigger>
           <TabsTrigger value="transactions" className="data-[state=active]:bg-primary" data-testid="tab-admin-transactions">
             Transactions
+          </TabsTrigger>
+          <TabsTrigger value="settings" className="data-[state=active]:bg-primary" data-testid="tab-admin-settings">
+            <Settings className="w-4 h-4 mr-1" />
+            Settings
           </TabsTrigger>
         </TabsList>
 
@@ -290,6 +335,151 @@ export default function AdminPortal() {
               )}
             </div>
           </GlassCard>
+        </TabsContent>
+
+        <TabsContent value="settings" className="mt-6">
+          <div className="space-y-6">
+            <GlassCard className="overflow-hidden">
+              <div className="p-4 border-b border-white/10 flex items-center gap-3">
+                <div className="w-8 h-8 rounded-lg bg-green-500/20 flex items-center justify-center">
+                  <Key className="w-4 h-4 text-green-400" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-semibold text-white" data-testid="text-paystack-settings-title">Paystack API Keys</h3>
+                  <p className="text-white/50 text-sm">Manage your Paystack payment gateway credentials</p>
+                </div>
+              </div>
+
+              {paystackLoading ? (
+                <div className="p-8 text-center">
+                  <Loader2 className="w-6 h-6 animate-spin mx-auto text-primary" />
+                </div>
+              ) : (
+                <div className="p-6 space-y-6">
+                  <div className="flex items-center gap-3 p-3 rounded-lg bg-white/5 border border-white/10">
+                    <div className="text-sm text-white/60">
+                      Key Source: <span className="text-white font-medium capitalize">{paystackSettings?.source === 'database' ? 'Admin Portal (Database)' : paystackSettings?.source === 'environment' ? 'Environment Variables' : 'Not Configured'}</span>
+                    </div>
+                    <div className="ml-auto flex items-center gap-2">
+                      {paystackSettings?.secretKeySet ? (
+                        <Badge className="bg-green-500/20 text-green-400 border-green-500/30" data-testid="badge-secret-key-status">
+                          <CheckCircle className="w-3 h-3 mr-1" />
+                          Secret Key Set
+                        </Badge>
+                      ) : (
+                        <Badge className="bg-red-500/20 text-red-400 border-red-500/30" data-testid="badge-secret-key-status">
+                          <XCircle className="w-3 h-3 mr-1" />
+                          Secret Key Missing
+                        </Badge>
+                      )}
+                      {paystackSettings?.publicKeySet ? (
+                        <Badge className="bg-green-500/20 text-green-400 border-green-500/30" data-testid="badge-public-key-status">
+                          <CheckCircle className="w-3 h-3 mr-1" />
+                          Public Key Set
+                        </Badge>
+                      ) : (
+                        <Badge className="bg-red-500/20 text-red-400 border-red-500/30" data-testid="badge-public-key-status">
+                          <XCircle className="w-3 h-3 mr-1" />
+                          Public Key Missing
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+
+                  {paystackSettings?.secretKeySet && (
+                    <div className="p-3 rounded-lg bg-white/5">
+                      <p className="text-xs text-white/40 mb-1">Current Secret Key (masked)</p>
+                      <code className="text-sm text-white/70 font-mono" data-testid="text-current-secret-key">{paystackSettings.secretKey}</code>
+                    </div>
+                  )}
+                  {paystackSettings?.publicKeySet && (
+                    <div className="p-3 rounded-lg bg-white/5">
+                      <p className="text-xs text-white/40 mb-1">Current Public Key (masked)</p>
+                      <code className="text-sm text-white/70 font-mono" data-testid="text-current-public-key">{paystackSettings.publicKey}</code>
+                    </div>
+                  )}
+
+                  <div className="border-t border-white/10 pt-6">
+                    <h4 className="text-white font-medium mb-4">Update API Keys</h4>
+                    <p className="text-white/50 text-sm mb-4">
+                      Enter new keys below. Leave a field empty to keep the current key unchanged. Keys set here override environment variables.
+                    </p>
+
+                    <div className="space-y-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="paystack-secret-key" className="text-white/70">Secret Key</Label>
+                        <div className="relative">
+                          <Input
+                            id="paystack-secret-key"
+                            type={showSecretKey ? "text" : "password"}
+                            value={newSecretKey}
+                            onChange={(e) => setNewSecretKey(e.target.value)}
+                            placeholder="sk_live_xxxxxxxxxxxxxxxx"
+                            className="bg-white/5 border-white/10 text-white pr-10"
+                            data-testid="input-paystack-secret-key"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowSecretKey(!showSecretKey)}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white/70"
+                            data-testid="button-toggle-secret-key"
+                          >
+                            {showSecretKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label htmlFor="paystack-public-key" className="text-white/70">Public Key</Label>
+                        <div className="relative">
+                          <Input
+                            id="paystack-public-key"
+                            type={showPublicKey ? "text" : "password"}
+                            value={newPublicKey}
+                            onChange={(e) => setNewPublicKey(e.target.value)}
+                            placeholder="pk_live_xxxxxxxxxxxxxxxx"
+                            className="bg-white/5 border-white/10 text-white pr-10"
+                            data-testid="input-paystack-public-key"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPublicKey(!showPublicKey)}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white/70"
+                            data-testid="button-toggle-public-key"
+                          >
+                            {showPublicKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <Button
+                        onClick={() => {
+                          const updates: { secretKey?: string; publicKey?: string } = {};
+                          if (newSecretKey.trim()) updates.secretKey = newSecretKey.trim();
+                          if (newPublicKey.trim()) updates.publicKey = newPublicKey.trim();
+                          if (!updates.secretKey && !updates.publicKey) {
+                            toast({ title: "Please enter at least one key to update", variant: "destructive" });
+                            return;
+                          }
+                          updatePaystackMutation.mutate(updates);
+                        }}
+                        disabled={updatePaystackMutation.isPending || (!newSecretKey.trim() && !newPublicKey.trim())}
+                        className="w-full bg-gradient-to-r from-green-600 to-teal-600 hover:from-green-700 hover:to-teal-700"
+                        data-testid="button-save-paystack-keys"
+                      >
+                        {updatePaystackMutation.isPending ? (
+                          <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                        ) : (
+                          <Save className="w-4 h-4 mr-2" />
+                        )}
+                        Save API Keys
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </GlassCard>
+          </div>
         </TabsContent>
       </Tabs>
     </div>

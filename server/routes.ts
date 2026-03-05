@@ -4,7 +4,7 @@ import { setupAuth, hashPassword } from "./auth";
 import { storage } from "./storage";
 import { api } from "@shared/routes";
 import { z } from "zod";
-import { initializeTransaction, verifyTransaction, verifyWebhookSignature } from "./services/paystack";
+import { initializeTransaction, verifyTransaction, verifyWebhookSignature, getPaystackPublicKey, clearPaystackKeyCache } from "./services/paystack";
 
 export async function registerRoutes(
   httpServer: Server,
@@ -517,7 +517,7 @@ export async function registerRoutes(
     }
 
     const rawBody = (req as any).rawBody ? (req as any).rawBody.toString() : JSON.stringify(req.body);
-    if (!verifyWebhookSignature(rawBody, signature)) {
+    if (!(await verifyWebhookSignature(rawBody, signature))) {
       console.error("Paystack webhook: signature verification failed");
       return res.sendStatus(401);
     }
@@ -1197,6 +1197,59 @@ export async function registerRoutes(
     }
     await storage.deleteJob(parseInt(req.params.id));
     res.json({ message: "Job deleted" });
+  });
+
+  app.get("/api/admin/settings/paystack", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'admin') {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+
+    const secretKey = await storage.getPlatformConfig("PAYSTACK_SECRET_KEY");
+    const publicKey = await storage.getPlatformConfig("PAYSTACK_PUBLIC_KEY");
+
+    const maskKey = (key: string | undefined) => {
+      if (!key) return "";
+      if (key.length <= 12) return "****";
+      return key.substring(0, 8) + "****" + key.substring(key.length - 4);
+    };
+
+    res.json({
+      secretKey: maskKey(secretKey || process.env.PAYSTACK_SECRET_KEY),
+      publicKey: maskKey(publicKey || process.env.PAYSTACK_PUBLIC_KEY),
+      secretKeySet: !!(secretKey || process.env.PAYSTACK_SECRET_KEY),
+      publicKeySet: !!(publicKey || process.env.PAYSTACK_PUBLIC_KEY),
+      source: secretKey ? "database" : (process.env.PAYSTACK_SECRET_KEY ? "environment" : "not_set"),
+    });
+  });
+
+  app.put("/api/admin/settings/paystack", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'admin') {
+      return res.status(403).json({ message: "Admin access required" });
+    }
+
+    const { secretKey, publicKey } = req.body;
+
+    if (secretKey !== undefined) {
+      if (typeof secretKey !== 'string') {
+        return res.status(400).json({ message: "Secret key must be a string" });
+      }
+      if (secretKey.trim()) {
+        await storage.setPlatformConfig("PAYSTACK_SECRET_KEY", secretKey.trim(), "Paystack Secret Key");
+      }
+    }
+
+    if (publicKey !== undefined) {
+      if (typeof publicKey !== 'string') {
+        return res.status(400).json({ message: "Public key must be a string" });
+      }
+      if (publicKey.trim()) {
+        await storage.setPlatformConfig("PAYSTACK_PUBLIC_KEY", publicKey.trim(), "Paystack Public Key");
+      }
+    }
+
+    clearPaystackKeyCache();
+
+    res.json({ message: "Paystack API keys updated successfully" });
   });
 
   // Seed database
