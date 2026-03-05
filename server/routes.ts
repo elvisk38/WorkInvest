@@ -386,7 +386,7 @@ export async function registerRoutes(
       }
 
       const metadata = verification.data.metadata || {};
-      if (metadata.type !== "allocation_fee" || metadata.applicationId !== applicationId) {
+      if (metadata.type !== "allocation_fee" || String(metadata.applicationId) !== String(applicationId)) {
         return res.status(400).json({ message: "Payment metadata does not match this application" });
       }
 
