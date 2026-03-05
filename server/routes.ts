@@ -268,6 +268,151 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/applications/:id/pay-allocation-fee-paystack", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'seeker') {
+      return res.status(401).json({ message: "Only job seekers can pay allocation fees" });
+    }
+
+    const applicationId = parseInt(req.params.id);
+    const application = await storage.getApplication(applicationId);
+
+    if (!application) {
+      return res.status(404).json({ message: "Application not found" });
+    }
+    if (application.seekerId !== req.user.id) {
+      return res.status(403).json({ message: "Not authorized" });
+    }
+    if (application.status !== 'approved') {
+      return res.status(400).json({ message: "Application must be approved first" });
+    }
+    if (application.allocationFeePaid) {
+      return res.status(400).json({ message: "Allocation fee already paid" });
+    }
+
+    const job = await storage.getJob(application.jobId);
+    if (!job) {
+      return res.status(404).json({ message: "Job not found" });
+    }
+    if (job.assignedSeekerId !== req.user.id) {
+      return res.status(400).json({ message: "Job must be assigned to you before paying allocation fee" });
+    }
+
+    const email = req.user.email || `${req.user.username}@workinvest.co.ke`;
+    const reference = `ALLOC-PS-${applicationId}-${Date.now()}`;
+
+    try {
+      const appUrl = process.env.APP_URL || `https://${process.env.REPLIT_DOMAINS?.split(",")[0] || "localhost:5000"}`;
+      const paystackRes = await initializeTransaction({
+        email,
+        amount: ALLOCATION_FEE * 100,
+        reference,
+        callbackUrl: `${appUrl}/my-applications`,
+        metadata: {
+          userId: req.user.id,
+          applicationId,
+          jobId: application.jobId,
+          type: "allocation_fee",
+        },
+      });
+
+      if (!paystackRes.status) {
+        return res.status(400).json({ message: paystackRes.message || "Failed to initialize payment" });
+      }
+
+      const platformWallet = await storage.getPlatformWallet();
+      if (platformWallet) {
+        await storage.createTransaction({
+          walletId: platformWallet.id,
+          type: 'deposit',
+          amount: ALLOCATION_FEE * 100,
+          reference,
+          description: `Allocation fee (pending) - ${job.title}`,
+          status: 'pending'
+        });
+      }
+
+      res.json({
+        transactionId: reference,
+        accessCode: paystackRes.data.access_code,
+      });
+    } catch (error: any) {
+      console.error("Allocation fee Paystack init error:", error);
+      res.status(500).json({ message: error.message || "Payment initialization failed" });
+    }
+  });
+
+  app.get("/api/applications/:id/verify-allocation-fee", async (req, res) => {
+    if (!req.isAuthenticated() || req.user.role !== 'seeker') {
+      return res.sendStatus(401);
+    }
+
+    const applicationId = parseInt(req.params.id);
+    const reference = req.query.reference as string;
+    if (!reference) {
+      return res.status(400).json({ message: "Reference is required" });
+    }
+
+    if (!reference.startsWith(`ALLOC-PS-${applicationId}-`)) {
+      return res.status(400).json({ message: "Invalid reference for this application" });
+    }
+
+    const application = await storage.getApplication(applicationId);
+    if (!application) {
+      return res.status(404).json({ message: "Application not found" });
+    }
+    if (application.seekerId !== req.user.id) {
+      return res.status(403).json({ message: "Not authorized" });
+    }
+
+    const existingTx = await storage.getTransactionByReference(reference);
+    if (!existingTx) {
+      return res.status(400).json({ message: "No pending payment found for this reference" });
+    }
+    if (existingTx.status === 'completed') {
+      if (!application.allocationFeePaid) {
+        await storage.updateApplicationAllocationFee(applicationId, true);
+      }
+      return res.json({ success: true, alreadyPaid: true });
+    }
+
+    try {
+      const verification = await verifyTransaction(reference);
+      if (verification.data.status !== "success") {
+        return res.status(400).json({ message: "Payment not completed" });
+      }
+
+      if (verification.data.amount < ALLOCATION_FEE * 100) {
+        return res.status(400).json({ message: "Payment amount insufficient" });
+      }
+
+      const metadata = verification.data.metadata || {};
+      if (metadata.type !== "allocation_fee" || metadata.applicationId !== applicationId) {
+        return res.status(400).json({ message: "Payment metadata does not match this application" });
+      }
+
+      const platformWallet = await storage.getPlatformWallet();
+      if (platformWallet) {
+        await storage.updateTransactionStatus(existingTx.id, 'completed', `Allocation fee via Paystack - Job application #${applicationId}`);
+        await storage.updateWalletBalance(platformWallet.userId, ALLOCATION_FEE * 100);
+      }
+
+      await storage.updateApplicationAllocationFee(applicationId, true);
+
+      const job = await storage.getJob(application.jobId);
+      await storage.createNotification({
+        userId: req.user.id,
+        title: "Allocation Fee Paid",
+        message: `You have paid KES ${ALLOCATION_FEE} allocation fee for "${job?.title || 'the job'}". You can now start working.`,
+        type: "success"
+      });
+
+      res.json({ success: true, message: "Allocation fee paid successfully via Paystack." });
+    } catch (error: any) {
+      console.error("Allocation fee verify error:", error);
+      res.status(500).json({ message: error.message || "Verification failed" });
+    }
+  });
+
   // Seeker submits completed work
   app.post("/api/jobs/:id/submit", async (req, res) => {
     if (!req.isAuthenticated() || req.user.role !== 'seeker') {

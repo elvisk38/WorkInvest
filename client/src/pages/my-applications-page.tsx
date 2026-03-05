@@ -1,17 +1,53 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { GlassCard } from "@/components/GlassCard";
 import { StatusBadge } from "@/components/StatusBadge";
-import { Loader2, FileText, Briefcase, Clock, CheckCircle, Wallet, AlertCircle, ArrowRight } from "lucide-react";
+import { Loader2, FileText, Briefcase, Clock, CheckCircle, Wallet, AlertCircle, ArrowRight, CreditCard } from "lucide-react";
 import { Link } from "wouter";
 import { api, buildUrl } from "@shared/routes";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient, apiRequest } from "@/lib/queryClient";
+import { useAuth } from "@/hooks/use-auth";
+import { useState, useCallback } from "react";
+
+declare global {
+  interface Window {
+    PaystackPop: {
+      setup: (config: {
+        key: string;
+        email: string;
+        amount: number;
+        ref: string;
+        currency?: string;
+        metadata?: Record<string, any>;
+        onClose: () => void;
+        callback: (response: { reference: string; status: string }) => void;
+      }) => { openIframe: () => void };
+    };
+  }
+}
+
+function loadPaystackScript(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (window.PaystackPop) {
+      resolve();
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "https://js.paystack.co/v1/inline.js";
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error("Failed to load Paystack"));
+    document.head.appendChild(script);
+  });
+}
 
 const ALLOCATION_FEE = 100; // KES 100
 
 export default function MyApplicationsPage() {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const [payingAppId, setPayingAppId] = useState<number | null>(null);
   
   const { data: applications, isLoading } = useQuery({
     queryKey: [api.applications.myApplications.path],
@@ -43,6 +79,76 @@ export default function MyApplicationsPage() {
     },
   });
 
+  const handlePayViaPaystack = useCallback(async (applicationId: number) => {
+    setPayingAppId(applicationId);
+    try {
+      const [initRes, keyRes] = await Promise.all([
+        apiRequest("POST", `/api/applications/${applicationId}/pay-allocation-fee-paystack`).then(r => r.json()),
+        fetch("/api/paystack/public-key").then(r => r.json()),
+      ]);
+
+      if (!keyRes.publicKey) {
+        throw new Error("Payment system not configured");
+      }
+
+      await loadPaystackScript();
+
+      const email = user?.email || `${user?.username}@workinvest.co.ke`;
+
+      const handler = window.PaystackPop.setup({
+        key: keyRes.publicKey,
+        email,
+        amount: ALLOCATION_FEE * 100,
+        ref: initRes.transactionId,
+        currency: "KES",
+        metadata: {
+          userId: user?.id,
+          applicationId,
+          type: "allocation_fee",
+        },
+        callback: async (response) => {
+          try {
+            const verifyRes = await fetch(`/api/applications/${applicationId}/verify-allocation-fee?reference=${encodeURIComponent(response.reference)}`);
+            if (verifyRes.ok) {
+              toast({
+                title: "Allocation Fee Paid",
+                description: "You can now start working on the job!",
+              });
+              queryClient.invalidateQueries({ queryKey: [api.applications.myApplications.path] });
+            } else {
+              const err = await verifyRes.json();
+              toast({
+                title: "Verification Failed",
+                description: err.message || "Could not verify payment. Please contact support.",
+                variant: "destructive",
+              });
+            }
+          } catch {
+            toast({
+              title: "Verification Error",
+              description: "Something went wrong. Please contact support.",
+              variant: "destructive",
+            });
+          } finally {
+            setPayingAppId(null);
+          }
+        },
+        onClose: () => {
+          setPayingAppId(null);
+        },
+      });
+
+      handler.openIframe();
+    } catch (e: any) {
+      setPayingAppId(null);
+      toast({
+        title: "Payment Failed",
+        description: e.message || "Could not start payment",
+        variant: "destructive",
+      });
+    }
+  }, [user, toast]);
+
   return (
     <div className="space-y-8">
       <div>
@@ -69,6 +175,7 @@ export default function MyApplicationsPage() {
             const isApproved = app.status === 'approved';
             const allocationPaid = app.allocationFeePaid;
             const jobAssigned = app.job?.status === 'assigned' || app.job?.status === 'submitted' || app.job?.status === 'approved' || app.job?.status === 'completed' || app.job?.status === 'paid';
+            const isPayingThis = payingAppId === app.id;
             
             return (
               <GlassCard key={app.id} className="p-6">
@@ -120,24 +227,40 @@ export default function MyApplicationsPage() {
                               <p className="text-white/60 text-sm">
                                 {allocationPaid 
                                   ? `Paid on ${new Date(app.allocationFeePaidAt).toLocaleDateString()}`
-                                  : `Pay KES ${ALLOCATION_FEE} from your wallet to confirm job acceptance`
+                                  : `Pay KES ${ALLOCATION_FEE} to confirm job acceptance`
                                 }
                               </p>
                             </div>
                             {!allocationPaid && (
-                              <Button
-                                onClick={() => payAllocationFeeMutation.mutate(app.id)}
-                                disabled={payAllocationFeeMutation.isPending}
-                                className="bg-teal-500 hover:bg-teal-600 text-white shrink-0"
-                                data-testid={`button-pay-allocation-${app.id}`}
-                              >
-                                {payAllocationFeeMutation.isPending ? (
-                                  <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                                ) : (
-                                  <Wallet className="w-4 h-4 mr-2" />
-                                )}
-                                Pay KES {ALLOCATION_FEE}
-                              </Button>
+                              <div className="flex gap-2 shrink-0">
+                                <Button
+                                  onClick={() => payAllocationFeeMutation.mutate(app.id)}
+                                  disabled={payAllocationFeeMutation.isPending || isPayingThis}
+                                  variant="outline"
+                                  className="border-white/20 text-white hover:bg-white/10"
+                                  data-testid={`button-pay-allocation-wallet-${app.id}`}
+                                >
+                                  {payAllocationFeeMutation.isPending ? (
+                                    <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                                  ) : (
+                                    <Wallet className="w-4 h-4 mr-2" />
+                                  )}
+                                  Wallet
+                                </Button>
+                                <Button
+                                  onClick={() => handlePayViaPaystack(app.id)}
+                                  disabled={payAllocationFeeMutation.isPending || isPayingThis}
+                                  className="bg-teal-500 hover:bg-teal-600 text-white"
+                                  data-testid={`button-pay-allocation-paystack-${app.id}`}
+                                >
+                                  {isPayingThis ? (
+                                    <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                                  ) : (
+                                    <CreditCard className="w-4 h-4 mr-2" />
+                                  )}
+                                  Pay via Paystack
+                                </Button>
+                              </div>
                             )}
                           </div>
                         </div>
@@ -208,14 +331,9 @@ export default function MyApplicationsPage() {
                           <div>
                             <p className="text-amber-400 font-medium">Action Required</p>
                             <p className="text-white/60 text-sm">
-                              Pay the allocation fee to confirm your acceptance and start working. 
-                              Make sure you have at least KES {ALLOCATION_FEE} in your wallet.
+                              Pay the allocation fee to confirm your acceptance and start working.
+                              You can pay directly via Paystack (M-Pesa, card) or from your wallet balance.
                             </p>
-                            <Link href="/wallet">
-                              <span className="inline-flex items-center text-amber-400 hover:text-amber-300 mt-1 cursor-pointer text-sm font-medium">
-                                Go to Wallet <ArrowRight className="w-3 h-3 ml-1" />
-                              </span>
-                            </Link>
                           </div>
                         </div>
                       </div>

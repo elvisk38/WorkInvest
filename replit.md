@@ -42,6 +42,7 @@ Preferred communication style: Simple, everyday language.
   - coverLetter, phoneNumber, experience, skills, availability, expectedRate, portfolioUrl, cvUrl
   - CV is optional for casual jobs but mandatory for professional/contract jobs
   - `allocationFeePaid`, `allocationFeePaidAt`: Tracks if seeker paid the 100 KES allocation fee to start working
+  - Allocation fee can be paid via wallet balance OR Paystack inline popup (M-Pesa, card, bank)
 - **Wallets**: Each user has a wallet for tracking earnings/payments
 - **Transactions**: Deposit/withdrawal/payment records with types (deposit, withdrawal, payment_in, payment_out)
 - **Notifications**: In-app notification system
