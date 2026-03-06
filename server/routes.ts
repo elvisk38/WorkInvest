@@ -659,11 +659,14 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/paystack/webhook", async (req, res) => {
-    if (!process.env.PAYSTACK_SECRET_KEY) {
-      console.error("Paystack webhook: PAYSTACK_SECRET_KEY not configured");
-      return res.sendStatus(500);
-    }
+    app.post("/api/paystack/webhook", async (req, res) => {
+      console.log("Paystack webhook received");
+
+      if (!process.env.PAYSTACK_SECRET_KEY) {
+        console.error("PAYSTACK_SECRET_KEY not configured");
+        return res.sendStatus(500);
+      }
+    
 
     const signature = req.headers["x-paystack-signature"] as string;
     if (!signature) {
