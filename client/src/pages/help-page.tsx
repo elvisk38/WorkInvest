@@ -66,7 +66,7 @@ export default function HelpPage() {
         </GlassCard>
 
         <GlassCard className="p-6 text-center hover-elevate cursor-pointer">
-          <a href="https://wa.me/254712345678" className="block" target="_blank" rel="noopener noreferrer">
+          <a href="https://wa.me/254705141308" className="block" target="_blank" rel="noopener noreferrer">
             <div className="w-12 h-12 rounded-full bg-green-500/20 flex items-center justify-center mx-auto mb-4">
               <svg
                 className="w-6 h-6 text-green-400"
@@ -78,7 +78,7 @@ export default function HelpPage() {
               </svg>
             </div>
             <h3 className="font-bold text-white mb-2">WhatsApp Us</h3>
-            <p className="text-white/60 text-sm" data-testid="text-contact-whatsapp">+254 712 345 678</p>
+            <p className="text-white/60 text-sm" data-testid="text-contact-whatsapp">+254 705 141 308</p>
           </a>
         </GlassCard>
 
