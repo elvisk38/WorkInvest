@@ -224,7 +224,13 @@ export async function registerRoutes(
       return res.status(400).json({ message: "Wallet not found. Please contact support." });
     }
     if (seekerWallet.balance < ALLOCATION_FEE) {
-      return res.status(400).json({ message: `Insufficient balance. You need KES ${ALLOCATION_FEE} to pay the allocation fee.` });
+      return res.status(400).json({
+        status: "error",
+        title: "Insufficient Balance",
+        message: `You need KES ${ALLOCATION_FEE} to pay the allocation fee.`,
+        currentBalance: seekerWallet.balance,
+        suggestion: "Please top up your wallet to proceed."
+      });
     }
 
     // Get platform wallet
@@ -1179,14 +1185,7 @@ export async function registerRoutes(
         return res.json({ ResultCode: 0, ResultDesc: "Accepted" });
       }
       
-      if (result.success) {
-        // AMOUNT VALIDATION: Verify the transacted amount matches expected
-        const transactedAmount = result.amount ? Math.round(result.amount * 100) : 0;
-        if (transactedAmount > 0 && transactedAmount !== withdrawal.amount) {
-          console.error(`M-Pesa amount mismatch: Transacted ${transactedAmount}, Expected ${withdrawal.amount}`);
-          // Still process as success but log the discrepancy
-        }
-        
+      if (result.success) { // AMOUNT VALIDATION: Verify the transacted amount matches expected const transactedAmount = result.amount ? Math.round(result.amount * 100) : 0; if (transactedAmount > 0 && transactedAmount !== withdrawal.amount) { console.error(M-Pesa amount mismatch: Transacted ${transactedAmount}, Expected ${withdrawal.amount}); // Still process as success but log the discrepancy }
         await storage.processWithdrawalSuccess(withdrawal.id, result.transactionId);
         
         // Notify user
