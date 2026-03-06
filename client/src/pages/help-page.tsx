@@ -66,11 +66,28 @@ export default function HelpPage() {
         </GlassCard>
 
         <GlassCard className="p-6 text-center hover-elevate cursor-pointer">
+          <a href="https://wa.me/254712345678" className="block" target="_blank" rel="noopener noreferrer">
+            <div className="w-12 h-12 rounded-full bg-green-500/20 flex items-center justify-center mx-auto mb-4">
+              <svg
+                className="w-6 h-6 text-green-400"
+                fill="currentColor"
+                viewBox="0 0 24 24"
+                xmlns="http://www.w3.org/2000/svg"
+              >
+                <path d="M16.88 14.84c-.29-.15-1.72-.85-1.99-.95-.27-.1-.47-.15-.67.15-.2.29-.77.95-.95 1.15-.17.2-.34.22-.63.07-.29-.15-1.23-.45-2.35-1.45-.87-.77-1.46-1.72-1.63-2-.17-.29-.02-.45.13-.6.14-.14.29-.34.43-.51.14-.17.19-.29.29-.49.1-.2.05-.37-.02-.52-.07-.15-.67-1.61-.92-2.21-.24-.57-.49-.49-.67-.5-.17-.01-.37-.01-.57-.01s-.52.07-.79.37c-.27.29-1.04 1.01-1.04 2.46 0 1.45 1.07 2.85 1.22 3.05.15.2 2.11 3.22 5.12 4.51.72.31 1.28.49 1.72.63.72.23 1.38.2 1.9.12.58-.1 1.72-.7 1.97-1.38.25-.68.25-1.26.17-1.38-.08-.12-.27-.2-.57-.35z"/>
+              </svg>
+            </div>
+            <h3 className="font-bold text-white mb-2">WhatsApp Us</h3>
+            <p className="text-white/60 text-sm" data-testid="text-contact-whatsapp">+254 712 345 678</p>
+          </a>
+        </GlassCard>
+
+        <GlassCard className="p-6 text-center hover-elevate cursor-pointer">
           <div className="w-12 h-12 rounded-full bg-blue-500/20 flex items-center justify-center mx-auto mb-4">
             <Phone className="w-6 h-6 text-blue-400" />
           </div>
           <h3 className="font-bold text-white mb-2">Call Us</h3>
-          <p className="text-white/60 text-sm">+254 700 123 456</p>
+          <p className="text-white/60 text-sm">+254 705 141 308</p>
         </GlassCard>
       </div>
 
