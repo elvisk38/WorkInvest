@@ -624,8 +624,9 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Payment not successful", status: verification.data?.status });
       }
 
-      const userId = verification.data.metadata?.userId;
-      if (userId !== req.user.id) {
+      const userId = Number(verification.data.metadata?.userId);
+
+      if (userId !== Number(req.user.id)) {
         return res.status(403).json({ message: "Not authorized to verify this transaction" });
       }
 
