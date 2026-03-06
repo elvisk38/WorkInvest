@@ -48,7 +48,7 @@ export async function sendPasswordResetEmail(toEmail: string, resetToken: string
     const resetUrl = `${process.env.REPLIT_DEV_DOMAIN ? 'https://' + process.env.REPLIT_DEV_DOMAIN : 'http://localhost:5000'}/reset-password?token=${resetToken}`;
     
     const { data, error } = await client.emails.send({
-      from: fromEmail || 'WorkInvest <noreply@workinvest.co.ke>',
+      from: fromEmail || 'WorkInvest <admin@workinvest.co.ke>',
       to: [toEmail],
       subject: 'Reset Your WorkInvest Password',
       html: `
